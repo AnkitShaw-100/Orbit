@@ -37,7 +37,7 @@ router.get(
   klineLimiter,
   param("symbol").isString().trim().toUpperCase(),
   query("interval").optional().isIn(["1m", "5m", "15m", "1h", "4h", "1d", "1w"]),
-  query("limit").optional().isInt({ min: 10, max: 500 }).toInt(),
+  query("limit").optional().isInt({ min: 10, max: 750 }).toInt(),
   validate,
   asyncHandler(async (req, res) => {
     const candles = await market.fetchKlines(

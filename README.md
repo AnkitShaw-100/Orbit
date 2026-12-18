@@ -245,7 +245,7 @@ Base path `/api`. Protected routes require `Authorization: Bearer <supabase acce
 | `GET` | `/` | No | Service banner: status, feed state, markets listed, endpoint index |
 | `GET` | `/health` | No | Health check, including market feed state |
 | `GET` | `/api/markets` | No | Listed markets with last price, 24h change, volume, high and low |
-| `GET` | `/api/markets/:symbol/klines` | No | Candles. `interval` in `1m,5m,15m,1h,4h,1d,1w`, `limit` 10 to 500 |
+| `GET` | `/api/markets/:symbol/klines` | No | Candles. `interval` in `1m,5m,15m,1h,4h,1d,1w`, `limit` 10 to 750 |
 | `GET` | `/api/me` | Yes | Profile and wallet. Provisions the account on first call |
 | `GET` | `/api/wallet` | Yes | Cash balance and starting cash |
 | `GET` | `/api/portfolio` | Yes | Holdings, equity, unrealised P&L, short exposure and capacity, margin ratio, at-risk flag |

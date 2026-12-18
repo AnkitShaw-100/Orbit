@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { RotateCcw } from "lucide-react";
 import Spinner from "@/components/Spinner";
 import CandleChart from "@/components/landing/CandleChart";
 import CoinCell, { SideBadge } from "@/components/app/CoinCell";
@@ -18,15 +19,16 @@ import { baseAsset, coinMeta } from "@/lib/markets";
 import { markPortfolio } from "@/lib/positions";
 
 // Labelled by candle interval, the way every trading terminal does it — "1H"
-// meaning a one-hour candle, not a one-hour window. Each loads 300 bars, so
+// meaning a one-hour candle, not a one-hour window. Each loads 750 bars, so
 // there is always substantial history behind the current price.
 const RANGES = [
-  { label: "1m", interval: "1m", limit: 300 },
-  { label: "5m", interval: "5m", limit: 300 },
-  { label: "15m", interval: "15m", limit: 300 },
-  { label: "1H", interval: "1h", limit: 300 },
-  { label: "4H", interval: "4h", limit: 300 },
-  { label: "1D", interval: "1d", limit: 300 },
+  { label: "1m", interval: "1m", limit: 750 },
+  { label: "5m", interval: "5m", limit: 750 },
+  { label: "15m", interval: "15m", limit: 750 },
+  { label: "1H", interval: "1h", limit: 750 },
+  { label: "4H", interval: "4h", limit: 750 },
+  { label: "1D", interval: "1d", limit: 750 },
+  { label: "1W", interval: "1w", limit: 750 },
 ];
 
 const tickerOf = baseAsset;
@@ -95,6 +97,11 @@ export default function Trade() {
   const [amount, setAmount] = useState("2500");
   const [candles, setCandles] = useState([]);
   const [candlesFailed, setCandlesFailed] = useState(false);
+  // The chart fills resetView with a function that restores the default view,
+  // and flips chartZoomed once the user pans or zooms away from it — so the
+  // reset control can sit up here beside the timeframe buttons.
+  const resetView = useRef(null);
+  const [chartZoomed, setChartZoomed] = useState(false);
   const [receipt, setReceipt] = useState(null);
   const [closeArmed, setCloseArmed] = useState(null);
 
@@ -374,7 +381,7 @@ export default function Trade() {
             rather than while reading the chart. */}
         <Panel
           className="order-1 xl:order-0"
-          bodyClassName="h-95 p-3 lg:h-110"
+          bodyClassName="h-95 overflow-hidden rounded-b-2xl p-0 lg:h-110"
           header={
             <div className="flex w-full flex-wrap items-center justify-between gap-x-5 gap-y-3">
               <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -417,24 +424,40 @@ export default function Trade() {
                 </span>
               )}
 
-              <div role="radiogroup" aria-label="Candle interval" className="flex gap-1">
-                {RANGES.map((option) => (
-                  <button
-                    key={option.label}
-                    type="button"
-                    role="radio"
-                    aria-checked={range === option.label}
-                    onClick={() => setRange(option.label)}
-                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                      range === option.label
-                        ? "bg-brand text-ink"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
+              <div className="flex items-center gap-1.5">
+                <div role="radiogroup" aria-label="Candle interval" className="flex gap-1">
+                  {RANGES.map((option) => (
+                    <button
+                      key={option.label}
+                      type="button"
+                      role="radio"
+                      aria-checked={range === option.label}
+                      onClick={() => setRange(option.label)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                        range === option.label
+                          ? "bg-brand text-ink"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
                 </div>
+
+                {/* Appears once the chart has been panned or zoomed; restores
+                    the default view, parked beside the timeframe controls. */}
+                {chartZoomed && (
+                  <button
+                    type="button"
+                    title="Reset chart view"
+                    aria-label="Reset chart view"
+                    onClick={() => resetView.current?.()}
+                    className="grid size-7 place-content-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                  >
+                    <RotateCcw className="size-3.5" strokeWidth={2} />
+                  </button>
+                )}
+              </div>
               </div>
             </div>
           }
@@ -444,6 +467,9 @@ export default function Trade() {
               data={candles}
               theme={resolved}
               livePrice={price}
+              drawable
+              resetViewRef={resetView}
+              onZoomedChange={setChartZoomed}
               position={
                 heldQuantity
                   ? { entry: Number(held.averagePrice), quantity: heldQuantity }
