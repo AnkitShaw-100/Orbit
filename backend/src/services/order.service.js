@@ -81,6 +81,11 @@ async function placeOrder({
   quantity,
   liquidation = false,
   idempotencyKey = null,
+  // A server-set fill price, used only internally — by the working-order engine
+  // to fill a limit order at its limit, never worse, regardless of where the
+  // market has drifted by the time the trigger is noticed. The HTTP layer never
+  // passes it, so a client still cannot name its own price.
+  fillPrice = null,
 }) {
   const requested = assertQuantity(quantity);
 
@@ -92,8 +97,10 @@ async function placeOrder({
     if (previous) return replayOf(previous, userId);
   }
 
-  // Server-side price. The client never supplies its own fill price.
-  const executionPrice = new D(market.getExecutionPrice(symbol));
+  // Server-side price. A market order fills at the live feed; a limit order
+  // fills at the price the trader named. Either way the client supplies nothing.
+  const executionPrice =
+    fillPrice != null ? new D(fillPrice) : new D(market.getExecutionPrice(symbol));
 
   return prisma.$transaction(async (tx) => {
     // Before anything is read, so the balance and positions below cannot move

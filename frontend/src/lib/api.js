@@ -92,6 +92,19 @@ export const orbit = {
       method: "POST",
       body: { symbol, side, quantity, idempotencyKey },
     }),
+  /** Open (not-yet-filled) orders — limit orders in Phase 1. */
+  workingOrders: (symbol) =>
+    api(`/api/orders/working${symbol ? `?symbol=${symbol}` : ""}`),
+  /** Park a limit order. Same idempotency guarantee as a market order. */
+  placeWorkingOrder: ({ symbol, side, quantity, triggerPrice, idempotencyKey }) =>
+    api("/api/orders/working", {
+      method: "POST",
+      body: { symbol, side, quantity, triggerPrice, idempotencyKey },
+    }),
+  /** Edit an open order's trigger price and/or quantity in place. */
+  editWorkingOrder: (id, changes) =>
+    api(`/api/orders/working/${id}`, { method: "PATCH", body: changes }),
+  cancelWorkingOrder: (id) => api(`/api/orders/working/${id}`, { method: "DELETE" }),
   resetAccount: () => api("/api/account/reset", { method: "POST" }),
   deleteAccount: () => api("/api/account", { method: "DELETE" }),
 };

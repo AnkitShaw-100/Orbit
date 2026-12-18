@@ -47,6 +47,57 @@ export function useTransactions(limit = 50) {
 }
 
 /**
+ * Open (not-yet-filled) orders. Polled, because a limit order fills in the
+ * background when the market reaches it — nothing on the client triggers the
+ * fill, so the list has to be re-read to notice one has gone.
+ */
+export function useWorkingOrders() {
+  return useQuery({
+    queryKey: ["workingOrders"],
+    queryFn: () => orbit.workingOrders(),
+    refetchInterval: 8_000,
+  });
+}
+
+/**
+ * Parks a limit order. Carries the same per-intent idempotency key the market
+ * ticket does, so a double-click or a retry parks one order rather than two.
+ */
+export function usePlaceWorkingOrder() {
+  const queryClient = useQueryClient();
+
+  const intentKey = useRef(null);
+  if (intentKey.current === null) intentKey.current = crypto.randomUUID();
+
+  return useMutation({
+    mutationFn: (order) =>
+      orbit.placeWorkingOrder({ ...order, idempotencyKey: order.idempotencyKey ?? intentKey.current }),
+    onSuccess: () => {
+      intentKey.current = crypto.randomUUID();
+      queryClient.invalidateQueries({ queryKey: ["workingOrders"] });
+    },
+  });
+}
+
+export function useEditWorkingOrder() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, ...changes }) => orbit.editWorkingOrder(id, changes),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["workingOrders"] }),
+  });
+}
+
+export function useCancelWorkingOrder() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id) => orbit.cancelWorkingOrder(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["workingOrders"] }),
+  });
+}
+
+/**
  * Back to $100,000 with nothing held and no history.
  *
  * Every cached query is dropped rather than invalidated: refetching would leave

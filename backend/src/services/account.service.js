@@ -25,6 +25,9 @@ async function resetAccount(userId) {
   return prisma.$transaction(async (tx) => {
     await lockAccount(tx, userId);
 
+    // Working orders first: they reference orders, and a reset should leave no
+    // standing instructions waiting to fill against the fresh balance.
+    await tx.workingOrder.deleteMany({ where: { userId } });
     await tx.transaction.deleteMany({ where: { userId } });
     await tx.order.deleteMany({ where: { userId } });
     await tx.portfolio.deleteMany({ where: { userId } });

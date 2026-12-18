@@ -128,19 +128,35 @@ function migrate() {
  * Node 20 has no stable module mocking, so the fake is written straight into
  * the require cache. It has to happen before order.service is required, which
  * is why loading the engine is this module's job rather than the test's.
+ *
+ * `prices` is an optional live map of symbol -> number the caller keeps a
+ * reference to and mutates; the stub reads it on every call, so a test can move
+ * the market and watch the working-order engine react. Left out, every symbol
+ * fills at the single `price` and the snapshot is empty — which is what the
+ * order-engine tests want, where positions fall back to their entry price.
  */
-function loadEngine({ price }) {
+function loadEngine({ price, prices = null } = {}) {
   const marketPath = require.resolve("../../src/services/marketData.service");
+  const ApiError = require("../../src/utils/ApiError");
 
   require.cache[marketPath] = {
     id: marketPath,
     filename: marketPath,
     loaded: true,
     exports: {
-      getExecutionPrice: () => price,
-      // No other symbol is marked, so positions fall back to their entry price
-      // — which is all the margin check needs here.
-      snapshot: () => ({}),
+      getExecutionPrice: (symbol) => {
+        const value = prices ? prices[symbol] : price;
+        if (value == null) throw new ApiError(503, `No price for ${symbol}`);
+        return value;
+      },
+      snapshot: () => {
+        if (!prices) return {};
+        const out = {};
+        for (const [symbol, value] of Object.entries(prices)) {
+          if (value != null) out[symbol] = { price: value, at: Date.now() };
+        }
+        return out;
+      },
       isSupported: () => true,
       isConnected: true,
       subscribe: () => () => {},
@@ -149,6 +165,7 @@ function loadEngine({ price }) {
 
   return {
     orders: require("../../src/services/order.service"),
+    workingOrders: require("../../src/services/workingOrders.service"),
     prisma: require("../../src/lib/prisma"),
   };
 }
