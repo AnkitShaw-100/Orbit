@@ -22,6 +22,24 @@ enum OrderStatus {
   FILLED
 }
 
+/// A standing order that hasn't filled yet. LIMIT is the only kind in Phase 1;
+/// the stop-loss, take-profit and trailing-stop exits land here too in Phase 2,
+/// which is why the type is an enum rather than a boolean.
+enum WorkingOrderType {
+  LIMIT
+}
+
+/// ACTIVE is open and watched. FILLING is a momentary claim one worker takes so
+/// a second instance can't fill the same order twice. FILLED and CANCELLED are
+/// terminal — a cancel may be the user's, or the engine's when a triggered fill
+/// can't clear cash or margin.
+enum WorkingOrderStatus {
+  ACTIVE
+  FILLING
+  FILLED
+  CANCELLED
+}
+
 /// Profile mirror of a Supabase auth user. `id` is the Supabase user id
 /// (auth.users.id) rather than a value we generate, so every foreign key below
 /// points at the same identity Supabase issued tokens for. Credentials live in
@@ -32,10 +50,11 @@ model User {
   email     String   @unique
   createdAt DateTime @default(now()) @map("created_at")
 
-  wallet       Wallet?
-  portfolios   Portfolio[]
-  orders       Order[]
-  transactions Transaction[]
+  wallet        Wallet?
+  portfolios    Portfolio[]
+  orders        Order[]
+  transactions  Transaction[]
+  workingOrders WorkingOrder[]
 
   @@map("users")
 }
