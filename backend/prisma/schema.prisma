@@ -104,12 +104,52 @@ model Order {
   /// orders are unconstrained.
   idempotencyKey String?     @map("idempotency_key")
 
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transaction Transaction?
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transaction  Transaction?
+  workingOrder WorkingOrder?
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
   @@map("orders")
+}
+
+/// A working order is a standing instruction the engine watches against the
+/// live price. When its trigger condition is met it fills as a normal market
+/// order through the same engine, which writes the `Order` and `Transaction`
+/// this points at — so the fills history and the cash ledger stay untouched by
+/// how an order was placed.
+model WorkingOrder {
+  id            String             @id @default(uuid()) @db.Uuid
+  userId        String             @map("user_id") @db.Uuid
+  symbol        String
+  side          OrderSide
+  type          WorkingOrderType   @default(LIMIT)
+  quantity      Decimal            @db.Decimal(24, 8)
+  /// Fill at or past this price: a BUY fills when the market is at or below it,
+  /// a SELL when at or above. For LIMIT this is the limit price.
+  triggerPrice  Decimal            @map("trigger_price") @db.Decimal(24, 8)
+  status        WorkingOrderStatus @default(ACTIVE)
+  /// Why a non-user cancel happened — insufficient cash or margin at trigger —
+  /// so the open-orders view can say what became of it rather than just losing
+  /// it. Null for user cancels and orders still active.
+  cancelReason  String?            @map("cancel_reason")
+  /// The filled market order this became, once it triggers. Null while active.
+  filledOrderId String?            @unique @map("filled_order_id") @db.Uuid
+
+  /// Makes placing the same working order twice safe, exactly like the orders
+  /// table. Null for clients that send no key, and each null is distinct.
+  idempotencyKey String?           @map("idempotency_key")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  filledOrder Order? @relation(fields: [filledOrderId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, status])
+  @@index([status])
+  @@map("working_orders")
 }
 
 model Transaction {

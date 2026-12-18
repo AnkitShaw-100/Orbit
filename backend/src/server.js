@@ -5,6 +5,7 @@ const env = require("./config/env");
 const prisma = require("./lib/prisma");
 const market = require("./services/marketData.service");
 const liquidation = require("./services/liquidation.service");
+const workingOrders = require("./services/workingOrders.service");
 const attachGateway = require("./websocket/gateway");
 
 const server = http.createServer(app);
@@ -18,6 +19,10 @@ async function start() {
   // Shorts can run past what an account covers at any moment, so the watcher
   // starts with the feed rather than on first use.
   liquidation.start();
+
+  // Limit orders fill when the market reaches them, which can be the moment the
+  // feed comes up, so the working-order engine starts alongside it too.
+  workingOrders.start();
 
   server.listen(env.port, () => {
     console.log(`[orbit] api listening on :${env.port} (${env.nodeEnv})`);
@@ -34,6 +39,7 @@ async function shutdown(signal) {
 
   gateway.close();
   liquidation.stop();
+  workingOrders.stop();
   market.stop();
 
   server.close(async () => {

@@ -250,7 +250,10 @@ Base path `/api`. Protected routes require `Authorization: Bearer <supabase acce
 | `GET` | `/api/wallet` | Yes | Cash balance and starting cash |
 | `GET` | `/api/portfolio` | Yes | Holdings, equity, unrealised P&L, short exposure and capacity, margin ratio, at-risk flag |
 | `POST` | `/api/orders` | Yes | Place a market order: `{ symbol, side: BUY \| SELL, quantity }`. Honours `Idempotency-Key` |
-| `GET` | `/api/orders` | Yes | Order history. `limit` up to 200, optional `symbol` |
+| `GET` | `/api/orders` | Yes | Order history (fills). `limit` up to 200, optional `symbol` |
+| `POST` | `/api/orders/working` | Yes | Park a limit order: `{ symbol, side, quantity, triggerPrice }`. Honours `Idempotency-Key` |
+| `GET` | `/api/orders/working` | Yes | Open (not-yet-filled) orders, optional `symbol` |
+| `DELETE` | `/api/orders/working/:id` | Yes | Cancel an open order |
 | `GET` | `/api/transactions` | Yes | Transaction history with realised P&L and cash movement |
 | `WS` | `/ws` | No | `{ type: "snapshot" }` on connect, then `{ type: "tick", ... }` per update |
 
@@ -360,9 +363,10 @@ Orbit was specified before it was built, and the code cites these by section:
 ## Roadmap
 
 Shipped: spot paper trading, short selling at 1x, forced liquidation, idempotent orders,
-concurrency-safe fills, provider failover.
+concurrency-safe fills, provider failover, limit orders with cancellation and an open-orders book.
 
-Planned: watchlists, limit orders, stop losses, price alerts, deeper analytics.
+Planned: reduce-only exits (stop-loss, take-profit, OCO, trailing stop), watchlists, price alerts,
+deeper analytics.
 
 Out of scope for now: leverage above 1x, borrowing fees and funding rates, and partial liquidation
 sized to restore an exact minimum margin. Orbit closes whole positions.

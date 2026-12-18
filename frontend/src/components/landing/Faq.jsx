@@ -17,7 +17,7 @@ const QUESTIONS = [
   {
     question: "What can I trade?",
     answer:
-      "Spot crypto pairs with market orders. No leverage, no short selling and no futures — the instruments most likely to teach a beginner an expensive lesson are deliberately absent. Limit orders and stop-losses arrive in Phase 2.",
+      "Spot crypto pairs, with market and limit orders. You can also short at up to 1x, with margin enforced server-side and shorts force-closed if they run past what your account covers. Stop-loss, take-profit and trailing-stop exits arrive next.",
   },
   {
     question: "Can I reset my balance?",

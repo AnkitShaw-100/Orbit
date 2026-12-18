@@ -9,7 +9,15 @@ import MarketSelect from "@/components/app/MarketSelect";
 import { Panel } from "@/components/app/Panel";
 import { LiveDot } from "@/components/app/Toolbar";
 import { Loading } from "@/components/app/QueryState";
-import { useMarkets, usePlaceOrder, usePortfolio } from "@/hooks/useOrbit";
+import {
+  useCancelWorkingOrder,
+  useEditWorkingOrder,
+  useMarkets,
+  usePlaceOrder,
+  usePlaceWorkingOrder,
+  usePortfolio,
+  useWorkingOrders,
+} from "@/hooks/useOrbit";
 import { useOrbitPrices } from "@/hooks/useOrbitPrices";
 import { useRetryAfter } from "@/hooks/useRetryAfter";
 import { useTheme } from "@/hooks/useTheme";
@@ -73,11 +81,15 @@ export default function Trade() {
 
   const query = usePortfolio();
   const placeOrder = usePlaceOrder();
+  const placeWorkingOrder = usePlaceWorkingOrder();
+  const workingOrders = useWorkingOrders();
+  const cancelWorkingOrder = useCancelWorkingOrder();
+  const editWorkingOrder = useEditWorkingOrder();
 
   // Seconds the order limiter is still refusing for, 0 when it isn't. Every
   // path that places an order reads this, so a refusal disables the ticket and
   // the position buttons together rather than only the one that was clicked.
-  const cooldown = useRetryAfter(placeOrder.error);
+  const cooldown = useRetryAfter(placeOrder.error ?? placeWorkingOrder.error);
 
   /**
    * The portfolio query polls slowly, so between refetches its P&L was frozen
@@ -94,6 +106,10 @@ export default function Trade() {
 
   const [range, setRange] = useState("15m");
   const [side, setSide] = useState("BUY");
+  // MARKET fills now at the server's price; LIMIT parks until the market reaches
+  // a price you name, then fills in the background.
+  const [orderType, setOrderType] = useState("MARKET");
+  const [limitPrice, setLimitPrice] = useState("");
   const [amount, setAmount] = useState("2500");
   const [candles, setCandles] = useState([]);
   const [candlesFailed, setCandlesFailed] = useState(false);
@@ -104,6 +120,10 @@ export default function Trade() {
   const [chartZoomed, setChartZoomed] = useState(false);
   const [receipt, setReceipt] = useState(null);
   const [closeArmed, setCloseArmed] = useState(null);
+  // Which open order is being edited inline, and its draft price/quantity.
+  const [editingId, setEditingId] = useState(null);
+  const [editPrice, setEditPrice] = useState("");
+  const [editQty, setEditQty] = useState("");
 
   const ticker = prices[coin.symbol];
   const price = ticker?.price;
@@ -158,7 +178,10 @@ export default function Trade() {
   const longQuantity = Math.max(heldQuantity, 0);
 
   const spend = Number(amount) || 0;
-  const quantity = price ? spend / price : 0;
+  const limitPx = Number(limitPrice) || 0;
+  // A limit order is sized at the price you set; a market order at the live one.
+  const execPrice = orderType === "LIMIT" ? limitPx : price;
+  const quantity = execPrice ? spend / execPrice : 0;
 
   // Selling more than you hold no longer fails — it opens a short for the
   // remainder. What the order actually does depends on the position it meets.
@@ -185,8 +208,12 @@ export default function Trade() {
   // that loses more than the account has left.
   const overCash = side === "BUY" && cashAfter < 0;
   const overMargin = newExposure > shortCapacity;
+  const isPlacing = placeOrder.isPending || placeWorkingOrder.isPending;
+  // A limit order needs a trigger price before it can be parked.
+  const limitInvalid = orderType === "LIMIT" && limitPx <= 0;
+  const orderError = orderType === "LIMIT" ? placeWorkingOrder.error : placeOrder.error;
   const blocked =
-    overCash || overMargin || spend <= 0 || !price || placeOrder.isPending || cooldown > 0;
+    overCash || overMargin || spend <= 0 || !price || limitInvalid || isPlacing || cooldown > 0;
 
   const warning = overCash
     ? `That leaves you ${formatUsd(cashAfter)} — you have ${formatUsd(cash)} in cash`
@@ -222,6 +249,29 @@ export default function Trade() {
 
   const submit = () => {
     setReceipt(null);
+
+    if (orderType === "LIMIT") {
+      placeWorkingOrder.mutate(
+        {
+          symbol: coin.symbol,
+          side,
+          quantity: Number(quantity.toFixed(8)),
+          triggerPrice: limitPx,
+        },
+        {
+          onSuccess: () =>
+            setReceipt({
+              working: true,
+              side,
+              symbol: coin.symbol,
+              quantity: Number(quantity.toFixed(8)),
+              price: limitPx,
+            }),
+        },
+      );
+      return;
+    }
+
     placeOrder.mutate(
       { symbol: coin.symbol, side, quantity: Number(quantity.toFixed(8)) },
       { onSuccess: showReceipt(side) },
@@ -365,6 +415,132 @@ export default function Trade() {
     </Panel>
   );
 
+  // Open (not-yet-filled) orders. Hidden entirely when the book is empty — an
+  // empty "Open orders" panel is noise on a page that is mostly chart.
+  const openOrders = workingOrders.data?.orders ?? [];
+
+  const startEdit = (order) => {
+    setEditingId(order.id);
+    setEditPrice(String(Number(order.triggerPrice)));
+    setEditQty(String(Number(order.quantity)));
+  };
+  const saveEdit = (order) => {
+    editWorkingOrder.mutate(
+      { id: order.id, triggerPrice: Number(editPrice), quantity: Number(editQty) },
+      { onSuccess: () => setEditingId(null) },
+    );
+  };
+
+  const openOrdersPanel = openOrders.length ? (
+    <Panel title="Open orders" bodyClassName="p-0" className="order-5 xl:order-0">
+      <ul>
+        {openOrders.map((order) => {
+          const editing = editingId === order.id;
+          const editInvalid = !(Number(editPrice) > 0) || !(Number(editQty) > 0);
+
+          return (
+            <li
+              key={order.id}
+              className="border-b border-line px-5 py-3 last:border-b-0 sm:px-6"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-sm">
+                    <span
+                      className={`rounded-sm px-1.5 py-px text-[10px] font-bold tracking-wide ${
+                        order.side === "BUY" ? "bg-gain/20 text-gain" : "bg-loss/20 text-loss"
+                      }`}
+                    >
+                      {order.side === "BUY" ? "BUY" : "SELL"} LIMIT
+                    </span>
+                    <span className="truncate font-medium text-foreground">
+                      {tickerOf(order.symbol)}
+                    </span>
+                  </p>
+                  <p className="tabular mt-1 text-xs text-muted-foreground">
+                    {Number(order.quantity)} {tickerOf(order.symbol)} @{" "}
+                    {formatPrice(Number(order.triggerPrice))}
+                  </p>
+                </div>
+
+                {!editing && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(order)}
+                      className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-brand/50 hover:text-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => cancelWorkingOrder.mutate(order.id)}
+                      disabled={cancelWorkingOrder.isPending}
+                      className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-loss/50 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {editing && (
+                <div className="mt-3 space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
+                        Price
+                      </span>
+                      <input
+                        value={editPrice}
+                        onChange={(event) => setEditPrice(event.target.value.replace(/[^0-9.]/g, ""))}
+                        inputMode="decimal"
+                        className="tabular mt-1 w-full rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
+                        Quantity
+                      </span>
+                      <input
+                        value={editQty}
+                        onChange={(event) => setEditQty(event.target.value.replace(/[^0-9.]/g, ""))}
+                        inputMode="decimal"
+                        className="tabular mt-1 w-full rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  {editWorkingOrder.isError && (
+                    <p className="text-[11px] text-loss">{editWorkingOrder.error.message}</p>
+                  )}
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => saveEdit(order)}
+                      disabled={editInvalid || editWorkingOrder.isPending}
+                      className="rounded-full bg-brand px-3 py-1.5 text-[11px] font-semibold text-ink transition-colors hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {editWorkingOrder.isPending ? "Saving…" : "Save"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  ) : null;
+
   return (
     <div className="grid gap-4 p-4 sm:p-6 xl:grid-cols-[1fr_300px]">
       {/* `contents` dissolves this wrapper on a phone so all four panels become
@@ -425,6 +601,20 @@ export default function Trade() {
               )}
 
               <div className="flex items-center gap-1.5">
+                {/* Appears once the chart has been panned or zoomed; restores
+                    the default view, parked just before the timeframe controls. */}
+                {chartZoomed && (
+                  <button
+                    type="button"
+                    title="Reset chart view"
+                    aria-label="Reset chart view"
+                    onClick={() => resetView.current?.()}
+                    className="grid size-7 place-content-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                  >
+                    <RotateCcw className="size-3.5" strokeWidth={2} />
+                  </button>
+                )}
+
                 <div role="radiogroup" aria-label="Candle interval" className="flex gap-1">
                   {RANGES.map((option) => (
                     <button
@@ -443,20 +633,6 @@ export default function Trade() {
                     </button>
                   ))}
                 </div>
-
-                {/* Appears once the chart has been panned or zoomed; restores
-                    the default view, parked beside the timeframe controls. */}
-                {chartZoomed && (
-                  <button
-                    type="button"
-                    title="Reset chart view"
-                    aria-label="Reset chart view"
-                    onClick={() => resetView.current?.()}
-                    className="grid size-7 place-content-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                  >
-                    <RotateCcw className="size-3.5" strokeWidth={2} />
-                  </button>
-                )}
               </div>
               </div>
             </div>
@@ -489,10 +665,41 @@ export default function Trade() {
         </Panel>
 
         {positionsPanel}
+        {openOrdersPanel}
       </div>
 
       <div className="contents xl:flex xl:flex-col xl:gap-4">
         <Panel title="Place order" className="order-2 xl:order-0">
+          {/* Market fills now; Limit parks until the market reaches your price. */}
+          <div
+            role="radiogroup"
+            aria-label="Order type"
+            className="mb-3 grid grid-cols-2 gap-1 rounded-full border border-line p-1"
+          >
+            {["MARKET", "LIMIT"].map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={orderType === option}
+                onClick={() => {
+                  setOrderType(option);
+                  setReceipt(null);
+                  // Seed the limit field with the live price, the usual starting
+                  // point, so the user nudges from there rather than typing it.
+                  if (option === "LIMIT" && !limitPrice && price) setLimitPrice(String(price));
+                }}
+                className={`rounded-full py-1.5 text-[11px] font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                  orderType === option
+                    ? "bg-foreground/10 text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {option === "MARKET" ? "Market" : "Limit"}
+              </button>
+            ))}
+          </div>
+
           <div
             role="radiogroup"
             aria-label="Order side"
@@ -525,8 +732,22 @@ export default function Trade() {
               they are one thought, and two separate paragraphs read as two. */}
           <div className="mt-4 rounded-xl border border-line bg-panel-2 px-3.5 py-3 text-[11px] leading-relaxed">
             <p className="text-muted-foreground">
-              Market order — fills immediately at{" "}
-              <span className="tabular text-foreground">{formatPrice(price)}</span>.
+              {orderType === "LIMIT" ? (
+                limitPx > 0 ? (
+                  <>
+                    Limit order — fills when {coin.ticker} trades at{" "}
+                    <span className="tabular text-foreground">{formatPrice(limitPx)}</span> or{" "}
+                    {side === "BUY" ? "below" : "above"}.
+                  </>
+                ) : (
+                  <>Limit order — set a trigger price below.</>
+                )
+              ) : (
+                <>
+                  Market order — fills immediately at{" "}
+                  <span className="tabular text-foreground">{formatPrice(price)}</span>.
+                </>
+              )}
             </p>
             <p className="mt-1 text-foreground">{intent}</p>
             {newExposure > 0 && (
@@ -537,6 +758,26 @@ export default function Trade() {
               </p>
             )}
           </div>
+
+          {orderType === "LIMIT" && (
+            <label className="mt-4 block">
+              <span className="font-mono text-[11px] tracking-[0.14em] text-faint uppercase">
+                Limit price (USDT)
+              </span>
+              <div className="relative mt-2">
+                <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-sm text-faint">
+                  $
+                </span>
+                <input
+                  value={limitPrice}
+                  onChange={(event) => setLimitPrice(event.target.value.replace(/[^0-9.]/g, ""))}
+                  inputMode="decimal"
+                  placeholder={price ? String(price) : "0.00"}
+                  className="tabular w-full rounded-xl border border-line bg-panel-2 py-3 pr-3.5 pl-7 font-display text-lg font-bold tracking-[-0.02em] text-foreground transition-colors focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                />
+              </div>
+            </label>
+          )}
 
           <label className="mt-4 block">
             <span className="font-mono text-[11px] tracking-[0.14em] text-faint uppercase">
@@ -630,34 +871,45 @@ export default function Trade() {
             </div>
           )}
 
-          {(warning || placeOrder.isError) && (
+          {(warning || orderError) && (
             <p className="mt-3 rounded-xl border border-loss/30 bg-loss/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-loss">
               {warning ??
                 (cooldown > 0
-                  ? `${placeOrder.error.message} Try again in ${cooldown}s.`
-                  : placeOrder.error.message)}
+                  ? `${orderError.message} Try again in ${cooldown}s.`
+                  : orderError.message)}
             </p>
           )}
 
-          {receipt && (
-            <div className="mt-3 rounded-xl border border-gain/30 bg-gain/10 px-3.5 py-2.5 text-[11px] text-gain">
-              <p className="font-medium">
-                {receipt.side === "BUY" ? "Bought" : "Sold"} {receipt.quantity}{" "}
-                {tickerOf(receipt.symbol)} at {formatPrice(receipt.price)}
-              </p>
-              {receipt.realizedPnl != null && (
-                <p className="tabular mt-0.5 text-muted-foreground">
-                  Realised {signedUsd(receipt.realizedPnl)}
+          {receipt &&
+            (receipt.working ? (
+              <div className="mt-3 rounded-xl border border-brand/30 bg-brand/10 px-3.5 py-2.5 text-[11px] text-brand">
+                <p className="font-medium">
+                  Limit order placed — {receipt.side === "BUY" ? "buy" : "sell"} {receipt.quantity}{" "}
+                  {tickerOf(receipt.symbol)} at {formatPrice(receipt.price)}
                 </p>
-              )}
-            </div>
-          )}
+                <p className="tabular mt-0.5 text-muted-foreground">
+                  Fills automatically when the market reaches your price — see Open orders.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-3 rounded-xl border border-gain/30 bg-gain/10 px-3.5 py-2.5 text-[11px] text-gain">
+                <p className="font-medium">
+                  {receipt.side === "BUY" ? "Bought" : "Sold"} {receipt.quantity}{" "}
+                  {tickerOf(receipt.symbol)} at {formatPrice(receipt.price)}
+                </p>
+                {receipt.realizedPnl != null && (
+                  <p className="tabular mt-0.5 text-muted-foreground">
+                    Realised {signedUsd(receipt.realizedPnl)}
+                  </p>
+                )}
+              </div>
+            ))}
 
           <button
             type="button"
             onClick={submit}
             disabled={blocked}
-            aria-busy={placeOrder.isPending}
+            aria-busy={isPlacing}
             className={`mt-4 flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-semibold transition-all focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-panel focus-visible:outline-none ${
               blocked
                 ? "cursor-not-allowed bg-foreground/10 text-faint"
@@ -666,12 +918,14 @@ export default function Trade() {
                   : "bg-loss text-on-loss hover:brightness-110"
             }`}
           >
-            {placeOrder.isPending && <Spinner />}
-            {placeOrder.isPending
+            {isPlacing && <Spinner />}
+            {isPlacing
               ? "Placing…"
               : cooldown > 0
                 ? `Wait ${cooldown}s`
-                : `${side === "BUY" ? "Buy" : "Sell"} ${coin.ticker}`}
+                : orderType === "LIMIT"
+                  ? `Place ${side === "BUY" ? "buy" : "sell"} limit`
+                  : `${side === "BUY" ? "Buy" : "Sell"} ${coin.ticker}`}
           </button>
 
           <p className="mt-3 text-[11px] leading-relaxed text-faint">

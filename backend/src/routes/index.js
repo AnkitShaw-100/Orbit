@@ -13,6 +13,7 @@ const asyncHandler = require("../utils/asyncHandler");
 const account = require("../services/account.service");
 const market = require("../services/marketData.service");
 const orders = require("../services/order.service");
+const workingOrders = require("../services/workingOrders.service");
 const portfolio = require("../services/portfolio.service");
 
 const router = Router();
@@ -141,6 +142,74 @@ router.get(
   validate,
   asyncHandler(async (req, res) => {
     res.json({ transactions: await orders.listTransactions(req.user.id, req.query) });
+  }),
+);
+
+/* ------------------------------------------------------- working orders */
+// Standing orders that haven't filled: limit orders in Phase 1. These are kept
+// apart from /orders, which stays the record of fills — an open order and a
+// filled trade are different things, and trading UIs list them separately.
+
+router.post(
+  "/orders/working",
+  orderLimiter,
+  authenticate,
+  body("symbol").isString().trim().toUpperCase().notEmpty().withMessage("Choose a market"),
+  body("side").isIn(["BUY", "SELL"]).withMessage("Side must be BUY or SELL"),
+  body("type").optional().isIn(["LIMIT"]).withMessage("Unsupported order type"),
+  body("quantity").isFloat({ gt: 0 }).withMessage("Enter a quantity greater than zero"),
+  body("triggerPrice").isFloat({ gt: 0 }).withMessage("Enter a trigger price greater than zero"),
+  body("idempotencyKey").optional().isString().trim().isLength({ min: 8, max: 128 }),
+  validate,
+  asyncHandler(async (req, res) => {
+    const order = await workingOrders.placeWorkingOrder({
+      userId: req.user.id,
+      symbol: req.body.symbol,
+      side: req.body.side,
+      quantity: req.body.quantity,
+      triggerPrice: req.body.triggerPrice,
+      idempotencyKey: req.get("Idempotency-Key") ?? req.body.idempotencyKey ?? null,
+    });
+    res.status(201).json({ order });
+  }),
+);
+
+router.get(
+  "/orders/working",
+  readLimiter,
+  authenticate,
+  query("symbol").optional().isString().trim().toUpperCase(),
+  validate,
+  asyncHandler(async (req, res) => {
+    res.json({ orders: await workingOrders.listWorkingOrders(req.user.id, req.query) });
+  }),
+);
+
+router.patch(
+  "/orders/working/:id",
+  orderLimiter,
+  authenticate,
+  param("id").isUUID().withMessage("Not a valid order id"),
+  body("triggerPrice").optional().isFloat({ gt: 0 }).withMessage("Enter a trigger price greater than zero"),
+  body("quantity").optional().isFloat({ gt: 0 }).withMessage("Enter a quantity greater than zero"),
+  validate,
+  asyncHandler(async (req, res) => {
+    const order = await workingOrders.editWorkingOrder(req.user.id, req.params.id, {
+      triggerPrice: req.body.triggerPrice,
+      quantity: req.body.quantity,
+    });
+    res.json({ order });
+  }),
+);
+
+router.delete(
+  "/orders/working/:id",
+  orderLimiter,
+  authenticate,
+  param("id").isUUID().withMessage("Not a valid order id"),
+  validate,
+  asyncHandler(async (req, res) => {
+    res.json({ order: await workingOrders.cancelWorkingOrder(req.user.id, req.params.id) });
   }),
 );
 
