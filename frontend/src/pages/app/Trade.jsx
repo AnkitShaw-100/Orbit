@@ -9,6 +9,7 @@ import MarketSelect from "@/components/app/MarketSelect";
 import { Panel } from "@/components/app/Panel";
 import { LiveDot } from "@/components/app/Toolbar";
 import { Loading } from "@/components/app/QueryState";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   useCancelWorkingOrder,
   useEditWorkingOrder,
@@ -451,19 +452,6 @@ export default function Trade() {
               const quantity = Number(holding.quantity);
               const closing = closeArmed === holding.symbol;
 
-              // SL/TP form validation for this row. A long's stop sits below the
-              // market and its target above; a short is the mirror. Catching a
-              // wrong-side level here stops an exit that would trigger instantly.
-              const market = Number(holding.marketPrice);
-              const isLong = quantity > 0;
-              const slNum = Number(slPrice);
-              const tpNum = Number(tpPrice);
-              const slBad =
-                slPrice !== "" && (!(slNum > 0) || (isLong ? slNum >= market : slNum <= market));
-              const tpBad =
-                tpPrice !== "" && (!(tpNum > 0) || (isLong ? tpNum <= market : tpNum >= market));
-              const sltpInvalid = slBad || tpBad || (slPrice === "" && tpPrice === "");
-
               return (
                 <li
                   key={holding.symbol}
@@ -506,71 +494,6 @@ export default function Trade() {
                       onSLTP={() => armSLTP(holding.symbol)}
                     />
                   </div>
-
-                  {sltpArmed === holding.symbol && (
-                    <div className="col-span-2 mt-3 rounded-xl border border-line bg-panel-2/40 p-3">
-                      <p className="tabular mb-2.5 text-[11px] text-faint">
-                        {isLong ? "Long" : "Short"} exit · {Math.abs(quantity)}{" "}
-                        {tickerOf(holding.symbol)} · market {formatPrice(market)}
-                      </p>
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="block">
-                          <span className="font-mono text-[10px] tracking-[0.14em] text-loss/80 uppercase">
-                            Stop loss
-                          </span>
-                          <input
-                            value={slPrice}
-                            onChange={(event) => setSlPrice(event.target.value.replace(/[^0-9.]/g, ""))}
-                            inputMode="decimal"
-                            placeholder={isLong ? "below market" : "above market"}
-                            className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                              slBad ? "border-loss/60" : "border-line focus:border-brand/50"
-                            }`}
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="font-mono text-[10px] tracking-[0.14em] text-gain/80 uppercase">
-                            Take profit
-                          </span>
-                          <input
-                            value={tpPrice}
-                            onChange={(event) => setTpPrice(event.target.value.replace(/[^0-9.]/g, ""))}
-                            inputMode="decimal"
-                            placeholder={isLong ? "above market" : "below market"}
-                            className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                              tpBad ? "border-loss/60" : "border-line focus:border-brand/50"
-                            }`}
-                          />
-                        </label>
-                      </div>
-
-                      {(slBad || tpBad) && (
-                        <p className="mt-2 text-[11px] text-loss">
-                          {isLong
-                            ? "For a long: stop below the market, target above."
-                            : "For a short: stop above the market, target below."}
-                        </p>
-                      )}
-
-                      <div className="mt-3 flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => placeSLTP(holding)}
-                          disabled={sltpInvalid || placeWorkingOrder.isPending || cooldown > 0}
-                          className="rounded-full bg-brand px-3 py-1.5 text-[11px] font-semibold text-ink transition-colors hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {placeWorkingOrder.isPending ? "Placing…" : "Set SL/TP"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSltpArmed(null)}
-                          className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </li>
               );
             })}
@@ -609,109 +532,49 @@ export default function Trade() {
   const openOrdersPanel = openOrders.length ? (
     <Panel title="Open orders" bodyClassName="p-0" className="order-5 xl:order-0">
       <ul>
-        {openOrders.map((order) => {
-          const editing = editingId === order.id;
-          const editInvalid = !(Number(editPrice) > 0) || !(Number(editQty) > 0);
+        {openOrders.map((order) => (
+          <li
+            key={order.id}
+            className="flex items-center justify-between gap-3 border-b border-line px-5 py-3 last:border-b-0 sm:px-6"
+          >
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-sm">
+                <span
+                  className={`rounded-sm px-1.5 py-px text-[10px] font-bold tracking-wide ${
+                    order.side === "BUY" ? "bg-gain/20 text-gain" : "bg-loss/20 text-loss"
+                  }`}
+                >
+                  {order.side} {typeLabel(order.type)}
+                </span>
+                <span className="truncate font-medium text-foreground">
+                  {tickerOf(order.symbol)}
+                </span>
+              </p>
+              <p className="tabular mt-1 text-xs text-muted-foreground">
+                {Number(order.quantity)} {tickerOf(order.symbol)} @{" "}
+                {formatPrice(Number(order.triggerPrice))}
+              </p>
+            </div>
 
-          return (
-            <li
-              key={order.id}
-              className="border-b border-line px-5 py-3 last:border-b-0 sm:px-6"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-2 text-sm">
-                    <span
-                      className={`rounded-sm px-1.5 py-px text-[10px] font-bold tracking-wide ${
-                        order.side === "BUY" ? "bg-gain/20 text-gain" : "bg-loss/20 text-loss"
-                      }`}
-                    >
-                      {order.side} {typeLabel(order.type)}
-                    </span>
-                    <span className="truncate font-medium text-foreground">
-                      {tickerOf(order.symbol)}
-                    </span>
-                  </p>
-                  <p className="tabular mt-1 text-xs text-muted-foreground">
-                    {Number(order.quantity)} {tickerOf(order.symbol)} @{" "}
-                    {formatPrice(Number(order.triggerPrice))}
-                  </p>
-                </div>
-
-                {!editing && (
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => startEdit(order)}
-                      className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-brand/50 hover:text-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => cancelWorkingOrder.mutate(order.id)}
-                      disabled={cancelWorkingOrder.isPending}
-                      className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-loss/50 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {editing && (
-                <div className="mt-3 space-y-2">
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="block">
-                      <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
-                        Price
-                      </span>
-                      <input
-                        value={editPrice}
-                        onChange={(event) => setEditPrice(event.target.value.replace(/[^0-9.]/g, ""))}
-                        inputMode="decimal"
-                        className="tabular mt-1 w-full rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
-                        Quantity
-                      </span>
-                      <input
-                        value={editQty}
-                        onChange={(event) => setEditQty(event.target.value.replace(/[^0-9.]/g, ""))}
-                        inputMode="decimal"
-                        className="tabular mt-1 w-full rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                      />
-                    </label>
-                  </div>
-
-                  {editWorkingOrder.isError && (
-                    <p className="text-[11px] text-loss">{editWorkingOrder.error.message}</p>
-                  )}
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => saveEdit(order)}
-                      disabled={editInvalid || editWorkingOrder.isPending}
-                      className="rounded-full bg-brand px-3 py-1.5 text-[11px] font-semibold text-ink transition-colors hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {editWorkingOrder.isPending ? "Saving…" : "Save"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </li>
-          );
-        })}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => startEdit(order)}
+                className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-brand/50 hover:text-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => cancelWorkingOrder.mutate(order.id)}
+                disabled={cancelWorkingOrder.isPending}
+                className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-loss/50 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </li>
+        ))}
       </ul>
     </Panel>
   ) : null;
@@ -1209,6 +1072,182 @@ export default function Trade() {
           />
         </Panel>
       </div>
+
+      {/* Edit an open order — trigger price and size — in a focused modal
+          rather than inline, so the order book stays readable while you work. */}
+      {(() => {
+        const editingOrder = openOrders.find((o) => o.id === editingId);
+        const editInvalid = !(Number(editPrice) > 0) || !(Number(editQty) > 0);
+        return (
+          <Dialog
+            open={Boolean(editingId)}
+            onOpenChange={(open) => {
+              if (!open) setEditingId(null);
+            }}
+          >
+            <DialogContent>
+              <DialogTitle>Edit order</DialogTitle>
+              <DialogDescription>
+                {editingOrder
+                  ? `${editingOrder.side} ${typeLabel(editingOrder.type)} · ${tickerOf(editingOrder.symbol)}`
+                  : "Adjust the trigger price and size."}
+              </DialogDescription>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
+                    Trigger price
+                  </span>
+                  <input
+                    value={editPrice}
+                    onChange={(event) =>
+                      setEditPrice(event.target.value.replace(/[^0-9.]/g, ""))
+                    }
+                    inputMode="decimal"
+                    autoFocus
+                    className="tabular mt-1 w-full rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
+                    Quantity
+                  </span>
+                  <input
+                    value={editQty}
+                    onChange={(event) =>
+                      setEditQty(event.target.value.replace(/[^0-9.]/g, ""))
+                    }
+                    inputMode="decimal"
+                    className="tabular mt-1 w-full rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                  />
+                </label>
+              </div>
+
+              {editWorkingOrder.isError && (
+                <p className="text-[11px] text-loss">{editWorkingOrder.error.message}</p>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingId(null)}
+                  className="rounded-full border border-line px-4 py-1.5 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editingOrder && saveEdit(editingOrder)}
+                  disabled={editInvalid || editWorkingOrder.isPending}
+                  className="rounded-full bg-brand px-4 py-1.5 text-[12px] font-semibold text-ink transition-colors hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {editWorkingOrder.isPending ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        );
+      })()}
+
+      {/* Set a stop-loss and/or take-profit on an open position, in a modal.
+          A long is protected below / targeted above the market; a short the
+          other way round — we validate each leg against the live price. */}
+      {(() => {
+        const sltpHolding = portfolio.data?.holdings.find((h) => h.symbol === sltpArmed);
+        const mkt = sltpHolding ? Number(sltpHolding.marketPrice) : 0;
+        const isLong = sltpHolding ? Number(sltpHolding.quantity) > 0 : true;
+        const slNum = Number(slPrice);
+        const tpNum = Number(tpPrice);
+        const slBad = slNum > 0 && (isLong ? slNum >= mkt : slNum <= mkt);
+        const tpBad = tpNum > 0 && (isLong ? tpNum <= mkt : tpNum >= mkt);
+        const nothingSet = !(slNum > 0) && !(tpNum > 0);
+        const sltpInvalid = nothingSet || slBad || tpBad;
+        return (
+          <Dialog
+            open={Boolean(sltpArmed)}
+            onOpenChange={(open) => {
+              if (!open) setSltpArmed(null);
+            }}
+          >
+            <DialogContent>
+              <DialogTitle>Stop-loss & take-profit</DialogTitle>
+              <DialogDescription>
+                {sltpHolding
+                  ? `${isLong ? "Long" : "Short"} ${tickerOf(sltpHolding.symbol)} · market ${formatPrice(mkt)}`
+                  : "Protect and target an open position."}
+              </DialogDescription>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
+                    Stop-loss
+                  </span>
+                  <input
+                    value={slPrice}
+                    onChange={(event) =>
+                      setSlPrice(event.target.value.replace(/[^0-9.]/g, ""))
+                    }
+                    inputMode="decimal"
+                    autoFocus
+                    placeholder={isLong ? "Below market" : "Above market"}
+                    className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                      slBad ? "border-loss" : "border-line focus:border-brand/50"
+                    }`}
+                  />
+                </label>
+                <label className="block">
+                  <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
+                    Take-profit
+                  </span>
+                  <input
+                    value={tpPrice}
+                    onChange={(event) =>
+                      setTpPrice(event.target.value.replace(/[^0-9.]/g, ""))
+                    }
+                    inputMode="decimal"
+                    placeholder={isLong ? "Above market" : "Below market"}
+                    className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                      tpBad ? "border-loss" : "border-line focus:border-brand/50"
+                    }`}
+                  />
+                </label>
+              </div>
+
+              {slBad && (
+                <p className="text-[11px] text-loss">
+                  Stop-loss must sit {isLong ? "below" : "above"} the market.
+                </p>
+              )}
+              {tpBad && (
+                <p className="text-[11px] text-loss">
+                  Take-profit must sit {isLong ? "above" : "below"} the market.
+                </p>
+              )}
+              {placeWorkingOrder.isError && (
+                <p className="text-[11px] text-loss">{placeWorkingOrder.error.message}</p>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSltpArmed(null)}
+                  className="rounded-full border border-line px-4 py-1.5 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sltpHolding && placeSLTP(sltpHolding)}
+                  disabled={sltpInvalid || placeWorkingOrder.isPending}
+                  className="rounded-full bg-brand px-4 py-1.5 text-[12px] font-semibold text-ink transition-colors hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {placeWorkingOrder.isPending ? "Setting…" : "Set"}
+                </button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        );
+      })()}
     </div>
   );
 }
