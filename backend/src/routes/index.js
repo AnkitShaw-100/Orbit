@@ -16,6 +16,8 @@ const orders = require("../services/order.service");
 const workingOrders = require("../services/workingOrders.service");
 const portfolio = require("../services/portfolio.service");
 const risk = require("../services/risk.service");
+const analytics = require("../services/analytics.service");
+const journal = require("../services/journal.service");
 
 const router = Router();
 
@@ -97,6 +99,82 @@ router.get(
   authenticate,
   asyncHandler(async (req, res) => {
     res.json(await risk.getRisk(req.user.id));
+  }),
+);
+
+/* ------------------------------------------------------------ analytics */
+// Trading performance, derived from the transaction ledger — read-only.
+
+router.get(
+  "/analytics",
+  readLimiter,
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.json(await analytics.getAnalytics(req.user.id));
+  }),
+);
+
+/* -------------------------------------------------------------- journal */
+// The trader's own notes. Free-standing — a note may name a symbol and a fill.
+
+router.get(
+  "/journal",
+  readLimiter,
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.json({ entries: await journal.listJournal(req.user.id) });
+  }),
+);
+
+router.post(
+  "/journal",
+  accountLimiter,
+  authenticate,
+  body("note").isString().trim().notEmpty().withMessage("Write a note").isLength({ max: 4000 }),
+  body("symbol").optional({ values: "falsy" }).isString().trim().toUpperCase(),
+  body("orderId").optional({ values: "falsy" }).isUUID().withMessage("Not a valid order id"),
+  body("tags").optional().isArray({ max: 8 }).withMessage("Up to 8 tags"),
+  body("tags.*").optional().isString().trim().isLength({ max: 24 }),
+  validate,
+  asyncHandler(async (req, res) => {
+    const entry = await journal.createJournal(req.user.id, {
+      note: req.body.note,
+      symbol: req.body.symbol ?? null,
+      orderId: req.body.orderId ?? null,
+      tags: req.body.tags ?? [],
+    });
+    res.status(201).json({ entry });
+  }),
+);
+
+router.patch(
+  "/journal/:id",
+  accountLimiter,
+  authenticate,
+  param("id").isUUID().withMessage("Not a valid note id"),
+  body("note").optional().isString().trim().notEmpty().isLength({ max: 4000 }),
+  body("symbol").optional({ values: "falsy" }).isString().trim().toUpperCase(),
+  body("tags").optional().isArray({ max: 8 }),
+  body("tags.*").optional().isString().trim().isLength({ max: 24 }),
+  validate,
+  asyncHandler(async (req, res) => {
+    const entry = await journal.updateJournal(req.user.id, req.params.id, {
+      note: req.body.note,
+      symbol: req.body.symbol,
+      tags: req.body.tags,
+    });
+    res.json({ entry });
+  }),
+);
+
+router.delete(
+  "/journal/:id",
+  accountLimiter,
+  authenticate,
+  param("id").isUUID().withMessage("Not a valid note id"),
+  validate,
+  asyncHandler(async (req, res) => {
+    res.json(await journal.deleteJournal(req.user.id, req.params.id));
   }),
 );
 

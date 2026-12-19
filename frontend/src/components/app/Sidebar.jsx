@@ -5,6 +5,7 @@ import {
   Receipt,
   Store,
   ShieldAlert,
+  LineChart,
   Settings as SettingsIcon,
   User,
 } from "lucide-react";
@@ -15,6 +16,7 @@ const LINKS = [
   { to: "/markets", label: "Markets", icon: Store },
   { to: "/trade", label: "Trade", icon: CandlestickChart },
   { to: "/risk", label: "Risk", icon: ShieldAlert },
+  { to: "/performance", label: "Performance", icon: LineChart },
   { to: "/transactions", label: "Transactions", icon: Receipt },
 ];
 
