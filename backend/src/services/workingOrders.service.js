@@ -125,6 +125,15 @@ async function loadCache() {
  */
 const TYPES = new Set(["LIMIT", "STOP", "TAKE_PROFIT"]);
 
+function optionalPrice(value, label) {
+  if (value == null || value === "") return null;
+  const price = new D(value);
+  if (!price.isFinite() || price.lte(0)) {
+    throw ApiError.badRequest(`Enter ${label} greater than zero`);
+  }
+  return price;
+}
+
 async function placeWorkingOrder({
   userId,
   symbol,
@@ -133,6 +142,10 @@ async function placeWorkingOrder({
   triggerPrice,
   type = "LIMIT",
   reduceOnly = false,
+  // A bracket on a limit entry: the stop-loss and/or take-profit the engine
+  // attaches to the position once this order fills.
+  attachStopLoss = null,
+  attachTakeProfit = null,
   idempotencyKey = null,
 }) {
   if (!TYPES.has(type)) {
@@ -145,6 +158,9 @@ async function placeWorkingOrder({
   if (!trigger.isFinite() || trigger.lte(0)) {
     throw ApiError.badRequest("Enter a trigger price greater than zero");
   }
+
+  const attachSl = optionalPrice(attachStopLoss, "a stop-loss");
+  const attachTp = optionalPrice(attachTakeProfit, "a take-profit");
 
   // Rejected at placement rather than left to fail silently at fill time.
   if (!market.isSupported(symbol)) {
@@ -172,6 +188,8 @@ async function placeWorkingOrder({
       quantity: qty,
       triggerPrice: trigger,
       reduceOnly,
+      attachStopLoss: attachSl,
+      attachTakeProfit: attachTp,
       idempotencyKey,
     },
   });
@@ -246,6 +264,42 @@ async function editWorkingOrder(userId, id, { triggerPrice, quantity } = {}) {
 }
 
 /**
+ * Parks a filled limit entry's bracket: the stop-loss and/or take-profit it
+ * carried, placed as reduce-only exits on the position it just opened, sized to
+ * the fill and running opposite the entry. Keyed off the entry's id so a
+ * replayed fill never parks them twice. Best effort — the entry has already
+ * committed, so a failure to park an exit is logged, not thrown.
+ */
+async function attachBracket(order) {
+  if (order.attachStopLoss == null && order.attachTakeProfit == null) return;
+
+  const exitSide = order.side === "BUY" ? "SELL" : "BUY";
+  const quantity = new D(order.quantity).toString();
+  const legs = [];
+  if (order.attachStopLoss != null)
+    legs.push({ type: "STOP", price: order.attachStopLoss, suffix: "sl" });
+  if (order.attachTakeProfit != null)
+    legs.push({ type: "TAKE_PROFIT", price: order.attachTakeProfit, suffix: "tp" });
+
+  for (const leg of legs) {
+    try {
+      await placeWorkingOrder({
+        userId: order.userId,
+        symbol: order.symbol,
+        side: exitSide,
+        quantity,
+        triggerPrice: new D(leg.price).toString(),
+        type: leg.type,
+        reduceOnly: true,
+        idempotencyKey: `wo_${order.id}_${leg.suffix}`,
+      });
+    } catch (error) {
+      console.error(`[working] bracket ${leg.type} for ${order.id} failed:`, error.message);
+    }
+  }
+}
+
+/**
  * Fills one triggered order. Returns the outcome so the caller can decide
  * whether to keep watching it: "retry" means a transient failure that a later
  * tick or reconcile should attempt again.
@@ -298,6 +352,7 @@ async function fillTriggered(order) {
       data: { status: "FILLED", filledOrderId: result.order?.id ?? null },
     });
     console.log(`[working] filled ${order.side} ${order.quantity} ${order.symbol} (${order.id})`);
+    await attachBracket(order);
     return "filled";
   } catch (error) {
     // A 400 is a business refusal — the account can't clear the cash or margin

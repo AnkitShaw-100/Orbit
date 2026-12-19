@@ -350,6 +350,41 @@ test("closing a position by hand cancels its resting stop-loss and take-profit",
   );
 });
 
+test("a bracketed limit entry parks its stop-loss and take-profit when it fills", async () => {
+  const userId = await seedAccount(prisma, { balance: "100000" });
+  prices.ETHUSDT = 100;
+
+  const entry = await workingOrders.placeWorkingOrder({
+    userId, symbol: "ETHUSDT", side: "BUY", quantity: "5",
+    triggerPrice: "95", type: "LIMIT",
+    attachStopLoss: "90", attachTakeProfit: "110",
+  });
+
+  // Above the limit: the entry waits and nothing is bracketed yet.
+  await workingOrders.sweep();
+  let exits = await prisma.workingOrder.findMany({ where: { userId, reduceOnly: true } });
+  assert.equal(exits.length, 0, "no exits before the entry fills");
+
+  // The price falls to the limit: the entry fills and its bracket is parked.
+  prices.ETHUSDT = 95;
+  await workingOrders.sweep();
+
+  const entryDone = await prisma.workingOrder.findUnique({ where: { id: entry.id } });
+  assert.equal(entryDone.status, "FILLED", "the entry filled");
+
+  exits = await prisma.workingOrder.findMany({ where: { userId, reduceOnly: true } });
+  assert.equal(exits.length, 2, "a stop-loss and a take-profit are parked");
+
+  const sl = exits.find((order) => order.type === "STOP");
+  const tp = exits.find((order) => order.type === "TAKE_PROFIT");
+  assert.equal(sl.side, "SELL", "the exits run opposite the long entry");
+  assert.equal(sl.triggerPrice.toString(), "90");
+  assert.equal(tp.triggerPrice.toString(), "110");
+  assert.equal(sl.quantity.toString(), "5", "sized to the fill");
+  assert.equal(sl.status, "ACTIVE");
+  assert.equal(tp.status, "ACTIVE");
+});
+
 test("a trigger the account can't afford is cancelled with a reason, not forced", async () => {
   // Only $100, but the order would cost 5 @ 100 = 500.
   const userId = await seedAccount(prisma, { balance: "100" });

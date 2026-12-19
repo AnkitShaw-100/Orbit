@@ -135,6 +135,11 @@ model WorkingOrder {
   /// to one — enforced at fill time. The stop-loss and take-profit exits are
   /// reduce-only; a plain limit entry is not.
   reduceOnly    Boolean            @default(false) @map("reduce_only")
+  /// A bracket: the stop-loss and/or take-profit prices to attach to the
+  /// position once this (limit) entry fills. The engine places them as
+  /// reduce-only exits at fill time. Null on exits and on bare entries.
+  attachStopLoss   Decimal?        @map("attach_stop_loss") @db.Decimal(24, 8)
+  attachTakeProfit Decimal?        @map("attach_take_profit") @db.Decimal(24, 8)
   status        WorkingOrderStatus @default(ACTIVE)
   /// Why a non-user cancel happened — insufficient cash or margin at trigger —
   /// so the open-orders view can say what became of it rather than just losing

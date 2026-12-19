@@ -160,6 +160,8 @@ router.post(
   body("reduceOnly").optional().isBoolean().withMessage("reduceOnly must be true or false").toBoolean(),
   body("quantity").isFloat({ gt: 0 }).withMessage("Enter a quantity greater than zero"),
   body("triggerPrice").isFloat({ gt: 0 }).withMessage("Enter a trigger price greater than zero"),
+  body("attachStopLoss").optional({ values: "falsy" }).isFloat({ gt: 0 }).withMessage("Stop-loss must be greater than zero"),
+  body("attachTakeProfit").optional({ values: "falsy" }).isFloat({ gt: 0 }).withMessage("Take-profit must be greater than zero"),
   body("idempotencyKey").optional().isString().trim().isLength({ min: 8, max: 128 }),
   validate,
   asyncHandler(async (req, res) => {
@@ -171,6 +173,8 @@ router.post(
       triggerPrice: req.body.triggerPrice,
       type: req.body.type ?? "LIMIT",
       reduceOnly: req.body.reduceOnly ?? false,
+      attachStopLoss: req.body.attachStopLoss ?? null,
+      attachTakeProfit: req.body.attachTakeProfit ?? null,
       idempotencyKey: req.get("Idempotency-Key") ?? req.body.idempotencyKey ?? null,
     });
     res.status(201).json({ order });
