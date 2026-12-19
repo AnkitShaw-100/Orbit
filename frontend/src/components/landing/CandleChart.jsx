@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CandlestickSeries, HistogramSeries, createChart } from "lightweight-charts";
-import { ArrowUpRight, Crosshair, Ruler, Square, Trash2, Undo2 } from "lucide-react";
+import { ArrowUpRight, Crosshair, Ruler, Square, Trash2, TrendingDown, TrendingUp, Undo2 } from "lucide-react";
 
 /**
  * How many decimals a market needs to say anything useful.
@@ -61,6 +61,8 @@ const TOOLS = [
   { id: "rect", label: "Rectangle", Icon: Square },
   { id: "arrow", label: "Arrow", Icon: ArrowUpRight },
   { id: "ruler", label: "Measure", Icon: Ruler },
+  { id: "long", label: "Long position", Icon: TrendingUp },
+  { id: "short", label: "Short position", Icon: TrendingDown },
 ];
 
 const HANDLE = 7; // px — hit radius for an endpoint and the square drawn on it.
@@ -93,7 +95,8 @@ function distToSegment(p, a, b) {
  * falling below entry is a gain.
  *
  * `drawable` turns on the drawing layer: a left rail of tools (trend line,
- * ray, horizontal line, rectangle, arrow, measure) over a canvas. Shapes are
+ * horizontal line, rectangle, arrow, measure, long/short position) over a
+ * canvas. Shapes are
  * anchored to chart coordinates (a logical bar index and a price), so they
  * stay glued to the candles through pan and zoom. In cursor mode a shape can
  * be clicked to select it, dragged to move it, grabbed by an endpoint to
@@ -367,6 +370,58 @@ export default function CandleChart({
           return;
         }
 
+        // Long/Short position: a profit zone (entry→target) and a loss zone
+        // (entry→stop) drawn over a bar range, with the two levels, their moves
+        // and the risk:reward ratio spelled out. A learning platform leans on
+        // this — you plan the exit before the entry.
+        if (d.type === "long" || d.type === "short") {
+          const entry = d.a.price;
+          let { stop, target } = d;
+          if (stop == null || target == null) {
+            // Still being dragged: derive a 1:1 box from the vertical drag.
+            const hgt = Math.abs(d.b.price - entry) || Math.abs(entry) * 0.01;
+            target = d.type === "long" ? entry + hgt : entry - hgt;
+            stop = d.type === "long" ? entry - hgt : entry + hgt;
+          }
+          const ts = chart.timeScale();
+          const xL = ts.logicalToCoordinate(d.a.logical);
+          const xR = ts.logicalToCoordinate(d.b.logical);
+          const yE = candleRef.current?.priceToCoordinate(entry);
+          const yS = candleRef.current?.priceToCoordinate(stop);
+          const yT = candleRef.current?.priceToCoordinate(target);
+          if (xL == null || xR == null || yE == null || yS == null || yT == null) return;
+          const x = Math.min(xL, xR);
+          const bw = Math.abs(xR - xL) || 2;
+          ctx.setLineDash([]);
+          ctx.fillStyle = `${colors.gain}22`;
+          ctx.fillRect(x, Math.min(yE, yT), bw, Math.abs(yT - yE));
+          ctx.fillStyle = `${colors.loss}22`;
+          ctx.fillRect(x, Math.min(yE, yS), bw, Math.abs(yS - yE));
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = `${colors.gain}AA`;
+          ctx.strokeRect(x, Math.min(yE, yT), bw, Math.abs(yT - yE));
+          ctx.strokeStyle = `${colors.loss}AA`;
+          ctx.strokeRect(x, Math.min(yE, yS), bw, Math.abs(yS - yE));
+          ctx.strokeStyle = colors.brand;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x, yE);
+          ctx.lineTo(x + bw, yE);
+          ctx.stroke();
+          const risk = Math.abs(entry - stop);
+          const rr = risk ? Math.abs(target - entry) / risk : 0;
+          const pctT = entry ? ((target - entry) / entry) * 100 : 0;
+          const pctS = entry ? ((stop - entry) / entry) * 100 : 0;
+          const fmt = (v) =>
+            v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+          const pct = (p) => `${p >= 0 ? "+" : "−"}${Math.abs(p).toFixed(2)}%`;
+          const lx = x + bw + 6;
+          labelBox(ctx, lx, yT - 7, [`Target ${fmt(target)}  ${pct(pctT)}`], colors.gain);
+          labelBox(ctx, lx, yS - 7, [`Stop ${fmt(stop)}  ${pct(pctS)}`], colors.loss);
+          labelBox(ctx, lx, yE - 7, [`Entry ${fmt(entry)}`, `R:R  1 : ${rr.toFixed(2)}`], colors.brand);
+          return;
+        }
+
         const a = toPx(d.a);
         const b = toPx(d.b);
         if (!a || !b) return;
@@ -434,6 +489,14 @@ export default function CandleChart({
         if (d.type === "horizontal") {
           const y = candleRef.current?.priceToCoordinate(d.a.price);
           if (y != null) pts.push({ x: overlay.clientWidth / 2, y });
+        } else if (d.type === "long" || d.type === "short") {
+          const xR = chart.timeScale().logicalToCoordinate(d.b.logical);
+          const yT = candleRef.current?.priceToCoordinate(d.target);
+          const yE = candleRef.current?.priceToCoordinate(d.a.price);
+          const yS = candleRef.current?.priceToCoordinate(d.stop);
+          for (const y of [yT, yE, yS]) {
+            if (xR != null && y != null) pts.push({ x: xR, y });
+          }
         } else {
           const a = toPx(d.a);
           const b = toPx(d.b);
@@ -499,6 +562,25 @@ export default function CandleChart({
             if (y != null && Math.abs(px.y - y) <= EDGE) return { id: d.id, part: "price" };
             continue;
           }
+          if (d.type === "long" || d.type === "short") {
+            const ts = chart.timeScale();
+            const xL = ts.logicalToCoordinate(d.a.logical);
+            const xR = ts.logicalToCoordinate(d.b.logical);
+            const yS = candleRef.current?.priceToCoordinate(d.stop);
+            const yT = candleRef.current?.priceToCoordinate(d.target);
+            if (xL == null || xR == null) continue;
+            const left = Math.min(xL, xR);
+            const right = Math.max(xL, xR);
+            const inX = px.x >= left - EDGE && px.x <= right + EDGE;
+            const top = Math.min(yT ?? Infinity, yS ?? Infinity);
+            const bot = Math.max(yT ?? -Infinity, yS ?? -Infinity);
+            if (Math.abs(px.x - right) <= HANDLE && px.y >= top - EDGE && px.y <= bot + EDGE)
+              return { id: d.id, part: "right" };
+            if (inX && yT != null && Math.abs(px.y - yT) <= EDGE) return { id: d.id, part: "target" };
+            if (inX && yS != null && Math.abs(px.y - yS) <= EDGE) return { id: d.id, part: "stop" };
+            if (inX && px.y >= top - EDGE && px.y <= bot + EDGE) return { id: d.id, part: "body" };
+            continue;
+          }
           const a = toPx(d.a);
           const b = toPx(d.b);
           if (!a || !b) continue;
@@ -519,7 +601,8 @@ export default function CandleChart({
       const cursorFor = (hit) => {
         if (!hit) return "default";
         if (hit.part === "a" || hit.part === "b") return "nwse-resize";
-        if (hit.part === "price") return "ns-resize";
+        if (hit.part === "price" || hit.part === "target" || hit.part === "stop") return "ns-resize";
+        if (hit.part === "right") return "ew-resize";
         return "move";
       };
 
@@ -587,7 +670,22 @@ export default function CandleChart({
           if (!cur) return;
           const o = act.original;
           let edit;
-          if (act.part === "a") edit = { ...o, a: cur };
+          if (o.type === "long" || o.type === "short") {
+            if (act.part === "target") edit = { ...o, target: cur.price };
+            else if (act.part === "stop") edit = { ...o, stop: cur.price };
+            else if (act.part === "right") edit = { ...o, b: { ...o.b, logical: cur.logical } };
+            else {
+              const dl = cur.logical - act.start.logical;
+              const dpr = cur.price - act.start.price;
+              edit = {
+                ...o,
+                a: { logical: o.a.logical + dl, price: o.a.price + dpr },
+                b: { logical: o.b.logical + dl, price: o.b.price + dpr },
+                stop: o.stop + dpr,
+                target: o.target + dpr,
+              };
+            }
+          } else if (act.part === "a") edit = { ...o, a: cur };
           else if (act.part === "b") edit = { ...o, b: cur };
           else if (act.part === "price") edit = { ...o, a: { ...o.a, price: cur.price }, b: { ...o.b, price: cur.price } };
           else {
@@ -615,11 +713,25 @@ export default function CandleChart({
 
       const onUp = (event) => {
         if (draftRef.current) {
-          const shape = draftRef.current;
+          let shape = draftRef.current;
           draftRef.current = null;
           const span = Math.abs(shape.b.logical - shape.a.logical) + Math.abs(shape.b.price - shape.a.price);
-          if (span > 0) commit(shape);
-          else requestDraw();
+          if (span > 0) {
+            if (shape.type === "long" || shape.type === "short") {
+              // Materialise the stop/target the preview derived, and give the
+              // box a readable width even when the drag was almost vertical.
+              const entry = shape.a.price;
+              const hgt = Math.abs(shape.b.price - entry) || Math.abs(entry) * 0.01;
+              const target = shape.type === "long" ? entry + hgt : entry - hgt;
+              const stop = shape.type === "long" ? entry - hgt : entry + hgt;
+              const right =
+                Math.abs(shape.b.logical - shape.a.logical) < 5
+                  ? shape.a.logical + 20
+                  : shape.b.logical;
+              shape = { ...shape, b: { logical: right, price: entry }, stop, target };
+            }
+            commit(shape);
+          } else requestDraw();
           return;
         }
         if (interactionRef.current && editRef.current) {
