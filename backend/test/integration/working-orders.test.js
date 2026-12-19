@@ -19,12 +19,13 @@ const { startDatabase, loadEngine, seedAccount } = require("./harness");
 const prices = { BTCUSDT: 100, ETHUSDT: 100 };
 
 let db;
+let orders;
 let workingOrders;
 let prisma;
 
 test.before(async () => {
   db = await startDatabase();
-  ({ workingOrders, prisma } = loadEngine({ prices }));
+  ({ orders, workingOrders, prisma } = loadEngine({ prices }));
 });
 
 test.after(async () => {
@@ -287,6 +288,65 @@ test("a reduce-only exit whose position is already gone is cancelled, not opened
     await prisma.portfolio.count({ where: { userId } }),
     0,
     "no short opened in the position's place",
+  );
+});
+
+test("a filled take-profit cancels its waiting stop-loss sibling (OCO)", async () => {
+  const userId = await seedAccount(prisma, { balance: "100000" });
+  prices.ETHUSDT = 100;
+  await seedLong(userId, { symbol: "ETHUSDT", quantity: "5", averagePrice: "100" });
+
+  const sl = await workingOrders.placeWorkingOrder({
+    userId, symbol: "ETHUSDT", side: "SELL", quantity: "5",
+    triggerPrice: "90", type: "STOP", reduceOnly: true,
+  });
+  const tp = await workingOrders.placeWorkingOrder({
+    userId, symbol: "ETHUSDT", side: "SELL", quantity: "5",
+    triggerPrice: "110", type: "TAKE_PROFIT", reduceOnly: true,
+  });
+
+  // The target is hit: the take-profit fills and closes the long.
+  prices.ETHUSDT = 110;
+  await workingOrders.sweep();
+
+  const tpDone = await prisma.workingOrder.findUnique({ where: { id: tp.id } });
+  const slDone = await prisma.workingOrder.findUnique({ where: { id: sl.id } });
+  assert.equal(tpDone.status, "FILLED", "take-profit filled");
+  assert.equal(slDone.status, "CANCELLED", "the stop-loss is cancelled, not left live");
+  assert.match(slDone.cancelReason, /closed/i);
+
+  const position = await prisma.portfolio.findUnique({
+    where: { userId_symbol: { userId, symbol: "ETHUSDT" } },
+  });
+  assert.equal(position, null, "the long is closed");
+});
+
+test("closing a position by hand cancels its resting stop-loss and take-profit", async () => {
+  const userId = await seedAccount(prisma, { balance: "100000" });
+  prices.ETHUSDT = 100;
+  await seedLong(userId, { symbol: "ETHUSDT", quantity: "6", averagePrice: "100" });
+
+  const sl = await workingOrders.placeWorkingOrder({
+    userId, symbol: "ETHUSDT", side: "SELL", quantity: "6",
+    triggerPrice: "90", type: "STOP", reduceOnly: true,
+  });
+  const tp = await workingOrders.placeWorkingOrder({
+    userId, symbol: "ETHUSDT", side: "SELL", quantity: "6",
+    triggerPrice: "120", type: "TAKE_PROFIT", reduceOnly: true,
+  });
+
+  // The trader closes the long themselves — a plain market sell, not an exit.
+  await orders.placeOrder({ userId, symbol: "ETHUSDT", side: "SELL", quantity: "6" });
+
+  assert.equal(
+    (await prisma.workingOrder.findUnique({ where: { id: sl.id } })).status,
+    "CANCELLED",
+    "the stop-loss is gone",
+  );
+  assert.equal(
+    (await prisma.workingOrder.findUnique({ where: { id: tp.id } })).status,
+    "CANCELLED",
+    "the take-profit is gone",
   );
 });
 

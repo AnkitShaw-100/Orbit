@@ -208,6 +208,18 @@ async function placeOrder({
 
     if (isFlat(result.quantity)) {
       if (existing) await tx.portfolio.delete({ where: { id: existing.id } });
+
+      // The position is now flat, so any reduce-only exit still waiting on it —
+      // a stop-loss, a take-profit, the sibling of whichever one just fired — has
+      // nothing left to close. Cancel them in the same transaction, so a closed
+      // position never leaves a live order behind (and a take-profit fill takes
+      // its stop-loss with it, and the other way round). Only ACTIVE orders are
+      // touched: an exit mid-fill is FILLING and claimed elsewhere, and a limit
+      // entry is not reduce-only, so neither is swept up here.
+      await tx.workingOrder.updateMany({
+        where: { userId, symbol, status: "ACTIVE", reduceOnly: true },
+        data: { status: "CANCELLED", cancelReason: "Position closed" },
+      });
     } else if (existing) {
       await tx.portfolio.update({
         where: { id: existing.id },
