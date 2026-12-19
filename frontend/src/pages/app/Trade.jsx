@@ -586,7 +586,10 @@ export default function Trade() {
                 <LiveDot status={status} />
               </div>
 
-              <div className="flex items-center gap-4">
+              {/* ml-auto keeps these controls on the right even when the header
+                  wraps them onto their own line — without it they fall to the
+                  left of the wrapped row. */}
+              <div className="ml-auto flex items-center gap-4">
               {/* The position, restated where the eye already is: the chart
                   draws the entry line, this says what it is worth. */}
               {livePnl != null && (
