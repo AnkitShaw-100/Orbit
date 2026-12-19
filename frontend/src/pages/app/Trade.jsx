@@ -114,6 +114,11 @@ export default function Trade() {
   // a price you name, then fills in the background.
   const [orderType, setOrderType] = useState("MARKET");
   const [limitPrice, setLimitPrice] = useState("");
+  // Optional risk management on the entry: a stop-loss and take-profit placed
+  // with the trade. A market entry gets them the moment it fills; a limit entry
+  // carries them as a bracket the engine parks when it fills.
+  const [ticketSl, setTicketSl] = useState("");
+  const [ticketTp, setTicketTp] = useState("");
   const [amount, setAmount] = useState("2500");
   const [candles, setCandles] = useState([]);
   const [candlesFailed, setCandlesFailed] = useState(false);
@@ -220,9 +225,30 @@ export default function Trade() {
   const isPlacing = placeOrder.isPending || placeWorkingOrder.isPending;
   // A limit order needs a trigger price before it can be parked.
   const limitInvalid = orderType === "LIMIT" && limitPx <= 0;
+
+  // Optional SL/TP on the entry, validated against the entry price (the limit, or
+  // the live market). A BUY opens a long, so its stop sits below and target
+  // above; a SELL is the mirror. A wrong-side level is caught before placing.
+  const slNum = Number(ticketSl) || 0;
+  const tpNum = Number(ticketTp) || 0;
+  const entryRef = execPrice || 0;
+  const buying = side === "BUY";
+  const ticketSlBad =
+    ticketSl !== "" && (!(slNum > 0) || (buying ? slNum >= entryRef : slNum <= entryRef));
+  const ticketTpBad =
+    ticketTp !== "" && (!(tpNum > 0) || (buying ? tpNum <= entryRef : tpNum >= entryRef));
+
   const orderError = orderType === "LIMIT" ? placeWorkingOrder.error : placeOrder.error;
   const blocked =
-    overCash || overMargin || spend <= 0 || !price || limitInvalid || isPlacing || cooldown > 0;
+    overCash ||
+    overMargin ||
+    spend <= 0 ||
+    !price ||
+    limitInvalid ||
+    ticketSlBad ||
+    ticketTpBad ||
+    isPlacing ||
+    cooldown > 0;
 
   const warning = overCash
     ? `That leaves you ${formatUsd(cashAfter)} — you have ${formatUsd(cash)} in cash`
@@ -258,32 +284,67 @@ export default function Trade() {
 
   const submit = () => {
     setReceipt(null);
+    const qty = Number(quantity.toFixed(8));
+    const hasSl = ticketSl !== "" && slNum > 0;
+    const hasTp = ticketTp !== "" && tpNum > 0;
 
     if (orderType === "LIMIT") {
+      // The limit carries its SL/TP as a bracket — the engine parks them as
+      // reduce-only exits once the entry fills.
       placeWorkingOrder.mutate(
         {
           symbol: coin.symbol,
           side,
-          quantity: Number(quantity.toFixed(8)),
+          quantity: qty,
           triggerPrice: limitPx,
+          attachStopLoss: hasSl ? slNum : undefined,
+          attachTakeProfit: hasTp ? tpNum : undefined,
         },
         {
-          onSuccess: () =>
-            setReceipt({
-              working: true,
-              side,
-              symbol: coin.symbol,
-              quantity: Number(quantity.toFixed(8)),
-              price: limitPx,
-            }),
+          onSuccess: () => {
+            setReceipt({ working: true, side, symbol: coin.symbol, quantity: qty, price: limitPx });
+            setTicketSl("");
+            setTicketTp("");
+          },
         },
       );
       return;
     }
 
     placeOrder.mutate(
-      { symbol: coin.symbol, side, quantity: Number(quantity.toFixed(8)) },
-      { onSuccess: showReceipt(side) },
+      { symbol: coin.symbol, side, quantity: qty },
+      {
+        onSuccess: (result) => {
+          showReceipt(side)(result);
+          // The entry filled: park its SL/TP on the fresh position, sized to what
+          // actually filled and running opposite the entry. Each exit carries its
+          // own key so the two don't collide.
+          const exitSide = side === "BUY" ? "SELL" : "BUY";
+          const filled = Number(result.order.quantity);
+          if (hasSl)
+            placeWorkingOrder.mutate({
+              symbol: coin.symbol,
+              side: exitSide,
+              quantity: filled,
+              triggerPrice: slNum,
+              type: "STOP",
+              reduceOnly: true,
+              idempotencyKey: crypto.randomUUID(),
+            });
+          if (hasTp)
+            placeWorkingOrder.mutate({
+              symbol: coin.symbol,
+              side: exitSide,
+              quantity: filled,
+              triggerPrice: tpNum,
+              type: "TAKE_PROFIT",
+              reduceOnly: true,
+              idempotencyKey: crypto.randomUUID(),
+            });
+          setTicketSl("");
+          setTicketTp("");
+        },
+      },
     );
   };
 
@@ -921,6 +982,53 @@ export default function Trade() {
                 {pct}%
               </button>
             ))}
+          </div>
+
+          {/* Optional SL/TP on the entry — a learning platform puts risk
+              management in front of you on every trade, not as an afterthought.
+              Leave them empty to skip. */}
+          <div className="mt-4 rounded-xl border border-line bg-panel-2/40 p-3">
+            <p className="mb-2.5 font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
+              Risk management · SL / TP{" "}
+              <span className="font-sans tracking-normal normal-case">(optional)</span>
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="font-mono text-[10px] tracking-[0.14em] text-loss/80 uppercase">
+                  Stop loss
+                </span>
+                <input
+                  value={ticketSl}
+                  onChange={(event) => setTicketSl(event.target.value.replace(/[^0-9.]/g, ""))}
+                  inputMode="decimal"
+                  placeholder={buying ? "below entry" : "above entry"}
+                  className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                    ticketSlBad ? "border-loss/60" : "border-line focus:border-brand/50"
+                  }`}
+                />
+              </label>
+              <label className="block">
+                <span className="font-mono text-[10px] tracking-[0.14em] text-gain/80 uppercase">
+                  Take profit
+                </span>
+                <input
+                  value={ticketTp}
+                  onChange={(event) => setTicketTp(event.target.value.replace(/[^0-9.]/g, ""))}
+                  inputMode="decimal"
+                  placeholder={buying ? "above entry" : "below entry"}
+                  className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                    ticketTpBad ? "border-loss/60" : "border-line focus:border-brand/50"
+                  }`}
+                />
+              </label>
+            </div>
+            {(ticketSlBad || ticketTpBad) && (
+              <p className="mt-2 text-[11px] text-loss">
+                {buying
+                  ? "For a buy: stop below the entry, target above."
+                  : "For a sell: stop above the entry, target below."}
+              </p>
+            )}
           </div>
 
           <dl className="mt-4 divide-y divide-line border-y border-line text-[11px]">
