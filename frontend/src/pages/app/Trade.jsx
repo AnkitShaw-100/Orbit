@@ -46,6 +46,25 @@ const tickerOf = baseAsset;
 const typeLabel = (type) =>
   type === "STOP" ? "STOP" : type === "TAKE_PROFIT" ? "TP" : "LIMIT";
 
+// Preset distances the quick buttons offer: a tight-to-wide stop, and a set of
+// targets that pair with them for a 1:1 up to a 1:4 reward.
+const SL_PCTS = [2, 5, 10];
+const TP_PCTS = [5, 10, 20];
+
+/**
+ * A level `pct` percent away from a reference price, as a clean numeric string
+ * for an input. `favourable` is the direction a win runs: a take-profit on a
+ * long is above the reference, a stop-loss below. Decimals scale with the
+ * price so a $0.0000042 coin keeps its precision and a $60,000 one stays tidy.
+ */
+function levelAtPct(reference, pct, favourable) {
+  const ref = Number(reference);
+  if (!(ref > 0)) return "";
+  const value = ref * (1 + (favourable ? pct : -pct) / 100);
+  const decimals = ref >= 1000 ? 2 : ref >= 1 ? 4 : ref >= 0.01 ? 6 : 8;
+  return String(Number(value.toFixed(decimals)));
+}
+
 const QUANTITY = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 
 /**
@@ -889,6 +908,20 @@ export default function Trade() {
                     }`}
                   />
                 </div>
+                {entryRef > 0 && (
+                  <div className="mt-1.5 flex gap-1">
+                    {SL_PCTS.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setTicketSl(levelAtPct(entryRef, p, !buying))}
+                        className="tabular flex-1 rounded border border-line py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-loss/50 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                      >
+                        {p}%
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <span className="tabular mt-1 block text-[10px]">
                   {ticketSlPct != null ? (
                     <span className="text-loss">Risk −{ticketSlPct.toFixed(2)}%</span>
@@ -915,6 +948,20 @@ export default function Trade() {
                     }`}
                   />
                 </div>
+                {entryRef > 0 && (
+                  <div className="mt-1.5 flex gap-1">
+                    {TP_PCTS.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setTicketTp(levelAtPct(entryRef, p, buying))}
+                        className="tabular flex-1 rounded border border-line py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-gain/50 hover:text-gain focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                      >
+                        {p}%
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <span className="tabular mt-1 block text-[10px]">
                   {ticketTpPct != null ? (
                     <span className="text-gain">Reward +{ticketTpPct.toFixed(2)}%</span>
@@ -1249,6 +1296,20 @@ export default function Trade() {
                       }`}
                     />
                   </div>
+                  {mkt > 0 && (
+                    <div className="mt-1.5 flex gap-1">
+                      {SL_PCTS.map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setSlPrice(levelAtPct(mkt, p, !isLong))}
+                          className="tabular flex-1 rounded border border-line py-1 text-[11px] text-muted-foreground transition-colors hover:border-loss/50 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                        >
+                          {p}%
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <span className="tabular mt-1 block text-[10px]">
                     {slPct != null ? (
                       <span className="text-loss">Risk −{slPct.toFixed(2)}%</span>
@@ -1277,6 +1338,20 @@ export default function Trade() {
                       }`}
                     />
                   </div>
+                  {mkt > 0 && (
+                    <div className="mt-1.5 flex gap-1">
+                      {TP_PCTS.map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setTpPrice(levelAtPct(mkt, p, isLong))}
+                          className="tabular flex-1 rounded border border-line py-1 text-[11px] text-muted-foreground transition-colors hover:border-gain/50 hover:text-gain focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                        >
+                          {p}%
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <span className="tabular mt-1 block text-[10px]">
                     {tpPct != null ? (
                       <span className="text-gain">Reward +{tpPct.toFixed(2)}%</span>
