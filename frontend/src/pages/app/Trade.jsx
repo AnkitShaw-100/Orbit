@@ -41,6 +41,10 @@ const RANGES = [
 
 const tickerOf = baseAsset;
 
+/** The short label an open order wears: a limit entry, or a stop/take-profit exit. */
+const typeLabel = (type) =>
+  type === "STOP" ? "STOP" : type === "TAKE_PROFIT" ? "TP" : "LIMIT";
+
 const QUANTITY = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 
 /**
@@ -124,6 +128,11 @@ export default function Trade() {
   const [editingId, setEditingId] = useState(null);
   const [editPrice, setEditPrice] = useState("");
   const [editQty, setEditQty] = useState("");
+
+  // The stop-loss / take-profit form, armed for at most one position at a time.
+  const [sltpArmed, setSltpArmed] = useState(null);
+  const [slPrice, setSlPrice] = useState("");
+  const [tpPrice, setTpPrice] = useState("");
 
   const ticker = prices[coin.symbol];
   const price = ticker?.price;
@@ -307,6 +316,40 @@ export default function Trade() {
     );
   };
 
+  // Arm the SL/TP form for one position, starting from empty fields.
+  const armSLTP = (symbol) => {
+    setSltpArmed(symbol);
+    setSlPrice("");
+    setTpPrice("");
+  };
+
+  /**
+   * Attach a stop-loss and/or a take-profit to a held position. Both are
+   * reduce-only working orders whose side runs opposite the holding — a long is
+   * closed by selling, a short by buying — sized to the whole position. Each
+   * carries its own idempotency key so the two don't collide.
+   */
+  const placeSLTP = (holding) => {
+    const qty = Math.abs(Number(holding.quantity));
+    const exitSide = Number(holding.quantity) > 0 ? "SELL" : "BUY";
+    const legs = [];
+    if (Number(slPrice) > 0) legs.push({ triggerPrice: Number(slPrice), type: "STOP" });
+    if (Number(tpPrice) > 0) legs.push({ triggerPrice: Number(tpPrice), type: "TAKE_PROFIT" });
+
+    legs.forEach((leg) =>
+      placeWorkingOrder.mutate({
+        symbol: holding.symbol,
+        side: exitSide,
+        quantity: qty,
+        triggerPrice: leg.triggerPrice,
+        type: leg.type,
+        reduceOnly: true,
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    );
+    setSltpArmed(null);
+  };
+
   /**
    * Under the chart, the way every trading terminal stacks it: the market on
    * top, what you hold in it underneath, the ticket alongside. Above the chart
@@ -347,6 +390,19 @@ export default function Trade() {
               const quantity = Number(holding.quantity);
               const closing = closeArmed === holding.symbol;
 
+              // SL/TP form validation for this row. A long's stop sits below the
+              // market and its target above; a short is the mirror. Catching a
+              // wrong-side level here stops an exit that would trigger instantly.
+              const market = Number(holding.marketPrice);
+              const isLong = quantity > 0;
+              const slNum = Number(slPrice);
+              const tpNum = Number(tpPrice);
+              const slBad =
+                slPrice !== "" && (!(slNum > 0) || (isLong ? slNum >= market : slNum <= market));
+              const tpBad =
+                tpPrice !== "" && (!(tpNum > 0) || (isLong ? tpNum <= market : tpNum >= market));
+              const sltpInvalid = slBad || tpBad || (slPrice === "" && tpPrice === "");
+
               return (
                 <li
                   key={holding.symbol}
@@ -386,8 +442,74 @@ export default function Trade() {
                       onArm={() => setCloseArmed(holding.symbol)}
                       onCancel={() => setCloseArmed(null)}
                       onConfirm={() => closePosition(holding.symbol, quantity)}
+                      onSLTP={() => armSLTP(holding.symbol)}
                     />
                   </div>
+
+                  {sltpArmed === holding.symbol && (
+                    <div className="col-span-2 mt-3 rounded-xl border border-line bg-panel-2/40 p-3">
+                      <p className="tabular mb-2.5 text-[11px] text-faint">
+                        {isLong ? "Long" : "Short"} exit · {Math.abs(quantity)}{" "}
+                        {tickerOf(holding.symbol)} · market {formatPrice(market)}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="font-mono text-[10px] tracking-[0.14em] text-loss/80 uppercase">
+                            Stop loss
+                          </span>
+                          <input
+                            value={slPrice}
+                            onChange={(event) => setSlPrice(event.target.value.replace(/[^0-9.]/g, ""))}
+                            inputMode="decimal"
+                            placeholder={isLong ? "below market" : "above market"}
+                            className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                              slBad ? "border-loss/60" : "border-line focus:border-brand/50"
+                            }`}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="font-mono text-[10px] tracking-[0.14em] text-gain/80 uppercase">
+                            Take profit
+                          </span>
+                          <input
+                            value={tpPrice}
+                            onChange={(event) => setTpPrice(event.target.value.replace(/[^0-9.]/g, ""))}
+                            inputMode="decimal"
+                            placeholder={isLong ? "above market" : "below market"}
+                            className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                              tpBad ? "border-loss/60" : "border-line focus:border-brand/50"
+                            }`}
+                          />
+                        </label>
+                      </div>
+
+                      {(slBad || tpBad) && (
+                        <p className="mt-2 text-[11px] text-loss">
+                          {isLong
+                            ? "For a long: stop below the market, target above."
+                            : "For a short: stop above the market, target below."}
+                        </p>
+                      )}
+
+                      <div className="mt-3 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => placeSLTP(holding)}
+                          disabled={sltpInvalid || placeWorkingOrder.isPending || cooldown > 0}
+                          className="rounded-full bg-brand px-3 py-1.5 text-[11px] font-semibold text-ink transition-colors hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {placeWorkingOrder.isPending ? "Placing…" : "Set SL/TP"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSltpArmed(null)}
+                          className="rounded-full border border-line px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -443,7 +565,7 @@ export default function Trade() {
                         order.side === "BUY" ? "bg-gain/20 text-gain" : "bg-loss/20 text-loss"
                       }`}
                     >
-                      {order.side === "BUY" ? "BUY" : "SELL"} LIMIT
+                      {order.side} {typeLabel(order.type)}
                     </span>
                     <span className="truncate font-medium text-foreground">
                       {tickerOf(order.symbol)}
