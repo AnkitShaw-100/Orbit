@@ -640,6 +640,23 @@ export default function CandleChart({
             commit({ type: active, a: p, b: p });
             return;
           }
+          // A position tool drops a ready 1:1 box on a single tap — entry where
+          // you clicked, stop and target an equal step either side — so the
+          // common case needs no drag. The handles reshape it from there.
+          if (active === "long" || active === "short") {
+            const entry = p.price;
+            const step = Math.abs(entry) * 0.01;
+            const target = active === "long" ? entry + step : entry - step;
+            const stop = active === "long" ? entry - step : entry + step;
+            commit({
+              type: active,
+              a: { logical: p.logical, price: entry },
+              b: { logical: p.logical + 20, price: entry },
+              stop,
+              target,
+            });
+            return;
+          }
           draftRef.current = { type: active, a: p, b: p };
           requestDraw();
           return;
@@ -713,25 +730,11 @@ export default function CandleChart({
 
       const onUp = (event) => {
         if (draftRef.current) {
-          let shape = draftRef.current;
+          const shape = draftRef.current;
           draftRef.current = null;
           const span = Math.abs(shape.b.logical - shape.a.logical) + Math.abs(shape.b.price - shape.a.price);
-          if (span > 0) {
-            if (shape.type === "long" || shape.type === "short") {
-              // Materialise the stop/target the preview derived, and give the
-              // box a readable width even when the drag was almost vertical.
-              const entry = shape.a.price;
-              const hgt = Math.abs(shape.b.price - entry) || Math.abs(entry) * 0.01;
-              const target = shape.type === "long" ? entry + hgt : entry - hgt;
-              const stop = shape.type === "long" ? entry - hgt : entry + hgt;
-              const right =
-                Math.abs(shape.b.logical - shape.a.logical) < 5
-                  ? shape.a.logical + 20
-                  : shape.b.logical;
-              shape = { ...shape, b: { logical: right, price: entry }, stop, target };
-            }
-            commit(shape);
-          } else requestDraw();
+          if (span > 0) commit(shape);
+          else requestDraw();
           return;
         }
         if (interactionRef.current && editRef.current) {
