@@ -239,6 +239,14 @@ export default function Trade() {
   const ticketTpBad =
     ticketTp !== "" && (!(tpNum > 0) || (buying ? tpNum <= entryRef : tpNum >= entryRef));
 
+  // Live distance of each level from the entry, so a typed price reads as the
+  // risk and reward it actually is. Only shown once the level is valid.
+  const ticketSlPct =
+    entryRef > 0 && slNum > 0 && !ticketSlBad ? (Math.abs(entryRef - slNum) / entryRef) * 100 : null;
+  const ticketTpPct =
+    entryRef > 0 && tpNum > 0 && !ticketTpBad ? (Math.abs(tpNum - entryRef) / entryRef) * 100 : null;
+  const ticketRR = ticketSlPct && ticketTpPct ? ticketTpPct / ticketSlPct : null;
+
   const orderError = orderType === "LIMIT" ? placeWorkingOrder.error : placeOrder.error;
   const blocked =
     overCash ||
@@ -851,40 +859,79 @@ export default function Trade() {
               management in front of you on every trade, not as an afterthought.
               Leave them empty to skip. */}
           <div className="mt-4 rounded-xl border border-line bg-panel-2/40 p-3">
-            <p className="mb-2.5 font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
-              Risk management · SL / TP{" "}
-              <span className="font-sans tracking-normal normal-case">(optional)</span>
-            </p>
+            <div className="mb-2.5 flex items-baseline justify-between gap-2">
+              <p className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
+                Risk management · SL / TP{" "}
+                <span className="font-sans tracking-normal normal-case">(optional)</span>
+              </p>
+              {entryRef > 0 && (
+                <span className="tabular shrink-0 text-[10px] text-faint">
+                  Entry <span className="text-muted-foreground">{formatPrice(entryRef)}</span>
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
                 <span className="font-mono text-[10px] tracking-[0.14em] text-loss/80 uppercase">
                   Stop loss
                 </span>
-                <input
-                  value={ticketSl}
-                  onChange={(event) => setTicketSl(event.target.value.replace(/[^0-9.]/g, ""))}
-                  inputMode="decimal"
-                  placeholder={buying ? "below entry" : "above entry"}
-                  className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                    ticketSlBad ? "border-loss/60" : "border-line focus:border-brand/50"
-                  }`}
-                />
+                <div className="relative mt-1">
+                  <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-faint">
+                    $
+                  </span>
+                  <input
+                    value={ticketSl}
+                    onChange={(event) => setTicketSl(event.target.value.replace(/[^0-9.]/g, ""))}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    className={`tabular w-full rounded-lg border bg-panel-2 py-2 pr-2.5 pl-6 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                      ticketSlBad ? "border-loss/60" : "border-line focus:border-brand/50"
+                    }`}
+                  />
+                </div>
+                <span className="tabular mt-1 block text-[10px]">
+                  {ticketSlPct != null ? (
+                    <span className="text-loss">Risk −{ticketSlPct.toFixed(2)}%</span>
+                  ) : (
+                    <span className="text-faint">{buying ? "Below entry" : "Above entry"}</span>
+                  )}
+                </span>
               </label>
               <label className="block">
                 <span className="font-mono text-[10px] tracking-[0.14em] text-gain/80 uppercase">
                   Take profit
                 </span>
-                <input
-                  value={ticketTp}
-                  onChange={(event) => setTicketTp(event.target.value.replace(/[^0-9.]/g, ""))}
-                  inputMode="decimal"
-                  placeholder={buying ? "above entry" : "below entry"}
-                  className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                    ticketTpBad ? "border-loss/60" : "border-line focus:border-brand/50"
-                  }`}
-                />
+                <div className="relative mt-1">
+                  <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-faint">
+                    $
+                  </span>
+                  <input
+                    value={ticketTp}
+                    onChange={(event) => setTicketTp(event.target.value.replace(/[^0-9.]/g, ""))}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    className={`tabular w-full rounded-lg border bg-panel-2 py-2 pr-2.5 pl-6 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                      ticketTpBad ? "border-loss/60" : "border-line focus:border-brand/50"
+                    }`}
+                  />
+                </div>
+                <span className="tabular mt-1 block text-[10px]">
+                  {ticketTpPct != null ? (
+                    <span className="text-gain">Reward +{ticketTpPct.toFixed(2)}%</span>
+                  ) : (
+                    <span className="text-faint">{buying ? "Above entry" : "Below entry"}</span>
+                  )}
+                </span>
               </label>
             </div>
+            {ticketRR != null && (
+              <p className="mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                Risk / reward
+                <span className="tabular rounded-full bg-foreground/8 px-1.5 py-px font-semibold text-foreground">
+                  1 : {ticketRR.toFixed(2)}
+                </span>
+              </p>
+            )}
             {(ticketSlBad || ticketTpBad) && (
               <p className="mt-2 text-[11px] text-loss">
                 {buying
@@ -1162,6 +1209,9 @@ export default function Trade() {
         const tpBad = tpNum > 0 && (isLong ? tpNum <= mkt : tpNum >= mkt);
         const nothingSet = !(slNum > 0) && !(tpNum > 0);
         const sltpInvalid = nothingSet || slBad || tpBad;
+        const slPct = mkt > 0 && slNum > 0 && !slBad ? (Math.abs(mkt - slNum) / mkt) * 100 : null;
+        const tpPct = mkt > 0 && tpNum > 0 && !tpBad ? (Math.abs(tpNum - mkt) / mkt) * 100 : null;
+        const rr = slPct && tpPct ? tpPct / slPct : null;
         return (
           <Dialog
             open={Boolean(sltpArmed)}
@@ -1179,40 +1229,72 @@ export default function Trade() {
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
-                    Stop-loss
+                  <span className="font-mono text-[10px] tracking-[0.14em] text-loss/80 uppercase">
+                    Stop-loss price
                   </span>
-                  <input
-                    value={slPrice}
-                    onChange={(event) =>
-                      setSlPrice(event.target.value.replace(/[^0-9.]/g, ""))
-                    }
-                    inputMode="decimal"
-                    autoFocus
-                    placeholder={isLong ? "Below market" : "Above market"}
-                    className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                      slBad ? "border-loss" : "border-line focus:border-brand/50"
-                    }`}
-                  />
+                  <div className="relative mt-1.5">
+                    <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-faint">
+                      $
+                    </span>
+                    <input
+                      value={slPrice}
+                      onChange={(event) =>
+                        setSlPrice(event.target.value.replace(/[^0-9.]/g, ""))
+                      }
+                      inputMode="decimal"
+                      autoFocus
+                      placeholder="0.00"
+                      className={`tabular w-full rounded-lg border bg-panel-2 py-2.5 pr-3 pl-7 text-base text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                        slBad ? "border-loss" : "border-line focus:border-brand/50"
+                      }`}
+                    />
+                  </div>
+                  <span className="tabular mt-1 block text-[10px]">
+                    {slPct != null ? (
+                      <span className="text-loss">Risk −{slPct.toFixed(2)}%</span>
+                    ) : (
+                      <span className="text-faint">{isLong ? "Below market" : "Above market"}</span>
+                    )}
+                  </span>
                 </label>
                 <label className="block">
-                  <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
-                    Take-profit
+                  <span className="font-mono text-[10px] tracking-[0.14em] text-gain/80 uppercase">
+                    Take-profit price
                   </span>
-                  <input
-                    value={tpPrice}
-                    onChange={(event) =>
-                      setTpPrice(event.target.value.replace(/[^0-9.]/g, ""))
-                    }
-                    inputMode="decimal"
-                    placeholder={isLong ? "Above market" : "Below market"}
-                    className={`tabular mt-1 w-full rounded-lg border bg-panel-2 px-2.5 py-1.5 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                      tpBad ? "border-loss" : "border-line focus:border-brand/50"
-                    }`}
-                  />
+                  <div className="relative mt-1.5">
+                    <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-faint">
+                      $
+                    </span>
+                    <input
+                      value={tpPrice}
+                      onChange={(event) =>
+                        setTpPrice(event.target.value.replace(/[^0-9.]/g, ""))
+                      }
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      className={`tabular w-full rounded-lg border bg-panel-2 py-2.5 pr-3 pl-7 text-base text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                        tpBad ? "border-loss" : "border-line focus:border-brand/50"
+                      }`}
+                    />
+                  </div>
+                  <span className="tabular mt-1 block text-[10px]">
+                    {tpPct != null ? (
+                      <span className="text-gain">Reward +{tpPct.toFixed(2)}%</span>
+                    ) : (
+                      <span className="text-faint">{isLong ? "Above market" : "Below market"}</span>
+                    )}
+                  </span>
                 </label>
               </div>
 
+              {rr != null && (
+                <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  Risk / reward
+                  <span className="tabular rounded-full bg-foreground/8 px-1.5 py-px font-semibold text-foreground">
+                    1 : {rr.toFixed(2)}
+                  </span>
+                </p>
+              )}
               {slBad && (
                 <p className="text-[11px] text-loss">
                   Stop-loss must sit {isLong ? "below" : "above"} the market.
