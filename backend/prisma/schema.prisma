@@ -22,11 +22,14 @@ enum OrderStatus {
   FILLED
 }
 
-/// A standing order that hasn't filled yet. LIMIT is the only kind in Phase 1;
-/// the stop-loss, take-profit and trailing-stop exits land here too in Phase 2,
-/// which is why the type is an enum rather than a boolean.
+/// A standing order that hasn't filled yet. LIMIT enters a position at a price;
+/// STOP and TAKE_PROFIT are the reduce-only exits that close one. A STOP fires
+/// on an adverse move (a loss cap), a TAKE_PROFIT on a favourable one. The
+/// trailing stop lands here too, later.
 enum WorkingOrderType {
   LIMIT
+  STOP
+  TAKE_PROFIT
 }
 
 /// ACTIVE is open and watched. FILLING is a momentary claim one worker takes so
@@ -128,6 +131,10 @@ model WorkingOrder {
   /// Fill at or past this price: a BUY fills when the market is at or below it,
   /// a SELL when at or above. For LIMIT this is the limit price.
   triggerPrice  Decimal            @map("trigger_price") @db.Decimal(24, 8)
+  /// A reduce-only order may only shrink or close a position, never open or add
+  /// to one — enforced at fill time. The stop-loss and take-profit exits are
+  /// reduce-only; a plain limit entry is not.
+  reduceOnly    Boolean            @default(false) @map("reduce_only")
   status        WorkingOrderStatus @default(ACTIVE)
   /// Why a non-user cancel happened — insufficient cash or margin at trigger —
   /// so the open-orders view can say what became of it rather than just losing

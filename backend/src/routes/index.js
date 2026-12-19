@@ -156,7 +156,8 @@ router.post(
   authenticate,
   body("symbol").isString().trim().toUpperCase().notEmpty().withMessage("Choose a market"),
   body("side").isIn(["BUY", "SELL"]).withMessage("Side must be BUY or SELL"),
-  body("type").optional().isIn(["LIMIT"]).withMessage("Unsupported order type"),
+  body("type").optional().isIn(["LIMIT", "STOP", "TAKE_PROFIT"]).withMessage("Unsupported order type"),
+  body("reduceOnly").optional().isBoolean().withMessage("reduceOnly must be true or false").toBoolean(),
   body("quantity").isFloat({ gt: 0 }).withMessage("Enter a quantity greater than zero"),
   body("triggerPrice").isFloat({ gt: 0 }).withMessage("Enter a trigger price greater than zero"),
   body("idempotencyKey").optional().isString().trim().isLength({ min: 8, max: 128 }),
@@ -168,6 +169,8 @@ router.post(
       side: req.body.side,
       quantity: req.body.quantity,
       triggerPrice: req.body.triggerPrice,
+      type: req.body.type ?? "LIMIT",
+      reduceOnly: req.body.reduceOnly ?? false,
       idempotencyKey: req.get("Idempotency-Key") ?? req.body.idempotencyKey ?? null,
     });
     res.status(201).json({ order });

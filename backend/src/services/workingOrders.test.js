@@ -32,6 +32,39 @@ test("the comparison is exact, not floating point", () => {
   assert.equal(shouldTrigger(limit("SELL", "0.3"), "0.29999999"), false);
 });
 
+// A take-profit exit fires on a favourable move, exactly like a limit: a long's
+// closing SELL when the price rises to the target, a short's closing BUY when it
+// falls to it.
+const takeProfit = (side, triggerPrice) => ({ type: "TAKE_PROFIT", side, triggerPrice });
+
+test("a SELL take-profit fires when the market rises to its target", () => {
+  assert.equal(shouldTrigger(takeProfit("SELL", "110"), "109"), false, "below: waits");
+  assert.equal(shouldTrigger(takeProfit("SELL", "110"), "110"), true, "at: fills");
+  assert.equal(shouldTrigger(takeProfit("SELL", "110"), "111"), true, "above: fills");
+});
+
+test("a BUY take-profit fires when the market falls to its target", () => {
+  assert.equal(shouldTrigger(takeProfit("BUY", "90"), "91"), false, "above: waits");
+  assert.equal(shouldTrigger(takeProfit("BUY", "90"), "90"), true, "at: fills");
+  assert.equal(shouldTrigger(takeProfit("BUY", "90"), "89"), true, "below: fills");
+});
+
+// A stop-loss is the mirror: it fires on an adverse move. A long's closing SELL
+// when the price falls to the stop, a short's closing BUY when it rises to it.
+const stop = (side, triggerPrice) => ({ type: "STOP", side, triggerPrice });
+
+test("a SELL stop fires when the market falls to its stop", () => {
+  assert.equal(shouldTrigger(stop("SELL", "90"), "91"), false, "above: waits");
+  assert.equal(shouldTrigger(stop("SELL", "90"), "90"), true, "at: fills");
+  assert.equal(shouldTrigger(stop("SELL", "90"), "89"), true, "below: fills");
+});
+
+test("a BUY stop fires when the market rises to its stop", () => {
+  assert.equal(shouldTrigger(stop("BUY", "110"), "109"), false, "below: waits");
+  assert.equal(shouldTrigger(stop("BUY", "110"), "110"), true, "at: fills");
+  assert.equal(shouldTrigger(stop("BUY", "110"), "111"), true, "above: fills");
+});
+
 test("an unknown order type never fires", () => {
   assert.equal(shouldTrigger({ type: "FUTURE_THING", side: "BUY", triggerPrice: "100" }, "1"), false);
 });

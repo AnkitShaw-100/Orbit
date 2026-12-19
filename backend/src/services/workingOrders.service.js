@@ -48,10 +48,14 @@ let reconciling = false;
 let started = false;
 
 /**
- * Whether the market has reached this order's trigger. For a LIMIT, a BUY fills
- * at or below its price and a SELL fills at or above — the price the trader was
- * willing to pay, or better. Pure and side-effect free, so it is tested
- * directly against exact decimal strings.
+ * Whether the market has reached this order's trigger. Pure and side-effect
+ * free, so it is tested directly against exact decimal strings.
+ *
+ * A LIMIT entry and a TAKE_PROFIT exit both fill on a favourable move — a BUY at
+ * or below its price, a SELL at or above. A STOP exit is the mirror: it fills on
+ * an adverse move, a BUY at or above and a SELL at or below, which is how a
+ * stop-loss caps a loss. (Exit side runs opposite the position: a long is closed
+ * by selling, a short by buying.)
  */
 function shouldTrigger(order, price) {
   const trigger = new D(order.triggerPrice);
@@ -59,7 +63,10 @@ function shouldTrigger(order, price) {
 
   switch (order.type) {
     case "LIMIT":
+    case "TAKE_PROFIT":
       return order.side === "BUY" ? market_.lte(trigger) : market_.gte(trigger);
+    case "STOP":
+      return order.side === "BUY" ? market_.gte(trigger) : market_.lte(trigger);
     default:
       return false;
   }
@@ -116,14 +123,22 @@ async function loadCache() {
  * checked here — they are enforced at the moment it fills, against the balance
  * as it stands then, because the balance can move freely while the order waits.
  */
+const TYPES = new Set(["LIMIT", "STOP", "TAKE_PROFIT"]);
+
 async function placeWorkingOrder({
   userId,
   symbol,
   side,
   quantity,
   triggerPrice,
+  type = "LIMIT",
+  reduceOnly = false,
   idempotencyKey = null,
 }) {
+  if (!TYPES.has(type)) {
+    throw ApiError.badRequest(`Unsupported order type: ${type}`);
+  }
+
   const qty = assertQuantity(quantity);
 
   const trigger = new D(triggerPrice);
@@ -153,9 +168,10 @@ async function placeWorkingOrder({
       userId,
       symbol,
       side,
-      type: "LIMIT",
+      type,
       quantity: qty,
       triggerPrice: trigger,
+      reduceOnly,
       idempotencyKey,
     },
   });
@@ -249,17 +265,33 @@ async function fillTriggered(order) {
   if (claim.count === 0) return "claimed";
 
   try {
+    // A LIMIT entry and a TAKE_PROFIT exit fill at the price the trader named,
+    // never worse — the instant between the market reaching it and the fill
+    // costs nothing. A STOP fills at the live market instead: a stop is not a
+    // promise of its price, and a loss cap that pretended to fill exactly at the
+    // trigger would teach that stops don't slip, when they do.
+    const atTrigger = order.type === "LIMIT" || order.type === "TAKE_PROFIT";
     const result = await orders.placeOrder({
       userId: order.userId,
       symbol: order.symbol,
       side: order.side,
       quantity: new D(order.quantity).toString(),
-      // Fill at the limit the trader named, not the live price a tick later —
-      // so a limit order never fills worse than its limit, and the instant
-      // between the market reaching it and the fill costs nothing.
-      fillPrice: new D(order.triggerPrice).toString(),
+      fillPrice: atTrigger ? new D(order.triggerPrice).toString() : null,
+      reduceOnly: order.reduceOnly,
       idempotencyKey: `wo_${order.id}`,
     });
+
+    // A reduce-only exit whose position was already closed (by the user, or by
+    // its OCO sibling) has nothing to reduce: placeOrder skips it rather than
+    // opening the opposite side, and there is no longer any order to fill.
+    if (result.skipped) {
+      await prisma.workingOrder.update({
+        where: { id: order.id },
+        data: { status: "CANCELLED", cancelReason: "Position already closed" },
+      });
+      console.warn(`[working] ${order.symbol} (${order.id}): position already closed`);
+      return "cancelled";
+    }
 
     await prisma.workingOrder.update({
       where: { id: order.id },
