@@ -8,7 +8,7 @@ Build one at a time; discuss each design before implementing.
 | 6 | Watchlists · price alerts · volume alerts | High | Not started |
 | 7 | Portfolio analytics · trading journal · performance reports | High | Not started |
 | 8 | Market depth · order book · liquidity visualization | Medium | Not started |
-| 9 | Margin requirements · exposure limits · risk dashboard | — | In progress (backend drafted) |
+| 9 | Margin requirements · exposure limits · risk dashboard | — | v1 done (read-only dashboard + soft warnings); hard exposure limits deferred |
 
 ## Recommended order (value ÷ effort, learning-platform fit)
 1. **#7** — highest value; most data already exists.

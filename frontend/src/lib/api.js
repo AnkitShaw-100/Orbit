@@ -76,6 +76,7 @@ export const orbit = {
   me: () => api("/api/me"),
   wallet: () => api("/api/wallet"),
   portfolio: () => api("/api/portfolio"),
+  risk: () => api("/api/risk"),
   markets: () => api("/api/markets", { auth: false }),
   klines: (symbol, interval = "1h", limit = 120) =>
     api(`/api/markets/${symbol}/klines?interval=${interval}&limit=${limit}`, { auth: false }),
