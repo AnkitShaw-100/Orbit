@@ -44,8 +44,15 @@ jobs:
 
       - run: npm ci
 
+      # The unit tests are pure — they never open a connection — but some of the
+      # modules they import read config at load time (env.js fails loudly on a
+      # missing variable). These placeholders satisfy that import-time check
+      # without any of them being connected to.
       - name: Unit tests
         run: npm test
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/orbit_test
+          SUPABASE_URL: https://placeholder.supabase.co
 
       - name: Integration tests
         run: npm run test:integration
