@@ -5,8 +5,10 @@ import CustomCursor from "./components/CustomCursor";
 import ScrollToHash from "./components/ScrollToHash";
 import Dashboard from "./pages/app/Dashboard";
 import Markets from "./pages/app/Markets";
+import Performance from "./pages/app/Performance";
 import Profile from "./pages/app/Profile";
 import Settings from "./pages/app/Settings";
+import Risk from "./pages/app/Risk";
 import Trade from "./pages/app/Trade";
 import Transactions from "./pages/app/Transactions";
 import Login from "./pages/auth/Login";
@@ -66,6 +68,8 @@ function Routing() {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/markets" element={<Markets />} />
           <Route path="/trade" element={<Trade />} />
+          <Route path="/risk" element={<Risk />} />
+          <Route path="/performance" element={<Performance />} />
           <Route path="/transactions" element={<Transactions />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/settings" element={<Settings />} />

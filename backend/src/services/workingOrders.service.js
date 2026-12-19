@@ -48,10 +48,14 @@ let reconciling = false;
 let started = false;
 
 /**
- * Whether the market has reached this order's trigger. For a LIMIT, a BUY fills
- * at or below its price and a SELL fills at or above — the price the trader was
- * willing to pay, or better. Pure and side-effect free, so it is tested
- * directly against exact decimal strings.
+ * Whether the market has reached this order's trigger. Pure and side-effect
+ * free, so it is tested directly against exact decimal strings.
+ *
+ * A LIMIT entry and a TAKE_PROFIT exit both fill on a favourable move — a BUY at
+ * or below its price, a SELL at or above. A STOP exit is the mirror: it fills on
+ * an adverse move, a BUY at or above and a SELL at or below, which is how a
+ * stop-loss caps a loss. (Exit side runs opposite the position: a long is closed
+ * by selling, a short by buying.)
  */
 function shouldTrigger(order, price) {
   const trigger = new D(order.triggerPrice);
@@ -59,7 +63,10 @@ function shouldTrigger(order, price) {
 
   switch (order.type) {
     case "LIMIT":
+    case "TAKE_PROFIT":
       return order.side === "BUY" ? market_.lte(trigger) : market_.gte(trigger);
+    case "STOP":
+      return order.side === "BUY" ? market_.gte(trigger) : market_.lte(trigger);
     default:
       return false;
   }
@@ -116,20 +123,44 @@ async function loadCache() {
  * checked here — they are enforced at the moment it fills, against the balance
  * as it stands then, because the balance can move freely while the order waits.
  */
+const TYPES = new Set(["LIMIT", "STOP", "TAKE_PROFIT"]);
+
+function optionalPrice(value, label) {
+  if (value == null || value === "") return null;
+  const price = new D(value);
+  if (!price.isFinite() || price.lte(0)) {
+    throw ApiError.badRequest(`Enter ${label} greater than zero`);
+  }
+  return price;
+}
+
 async function placeWorkingOrder({
   userId,
   symbol,
   side,
   quantity,
   triggerPrice,
+  type = "LIMIT",
+  reduceOnly = false,
+  // A bracket on a limit entry: the stop-loss and/or take-profit the engine
+  // attaches to the position once this order fills.
+  attachStopLoss = null,
+  attachTakeProfit = null,
   idempotencyKey = null,
 }) {
+  if (!TYPES.has(type)) {
+    throw ApiError.badRequest(`Unsupported order type: ${type}`);
+  }
+
   const qty = assertQuantity(quantity);
 
   const trigger = new D(triggerPrice);
   if (!trigger.isFinite() || trigger.lte(0)) {
     throw ApiError.badRequest("Enter a trigger price greater than zero");
   }
+
+  const attachSl = optionalPrice(attachStopLoss, "a stop-loss");
+  const attachTp = optionalPrice(attachTakeProfit, "a take-profit");
 
   // Rejected at placement rather than left to fail silently at fill time.
   if (!market.isSupported(symbol)) {
@@ -153,9 +184,12 @@ async function placeWorkingOrder({
       userId,
       symbol,
       side,
-      type: "LIMIT",
+      type,
       quantity: qty,
       triggerPrice: trigger,
+      reduceOnly,
+      attachStopLoss: attachSl,
+      attachTakeProfit: attachTp,
       idempotencyKey,
     },
   });
@@ -230,6 +264,42 @@ async function editWorkingOrder(userId, id, { triggerPrice, quantity } = {}) {
 }
 
 /**
+ * Parks a filled limit entry's bracket: the stop-loss and/or take-profit it
+ * carried, placed as reduce-only exits on the position it just opened, sized to
+ * the fill and running opposite the entry. Keyed off the entry's id so a
+ * replayed fill never parks them twice. Best effort — the entry has already
+ * committed, so a failure to park an exit is logged, not thrown.
+ */
+async function attachBracket(order) {
+  if (order.attachStopLoss == null && order.attachTakeProfit == null) return;
+
+  const exitSide = order.side === "BUY" ? "SELL" : "BUY";
+  const quantity = new D(order.quantity).toString();
+  const legs = [];
+  if (order.attachStopLoss != null)
+    legs.push({ type: "STOP", price: order.attachStopLoss, suffix: "sl" });
+  if (order.attachTakeProfit != null)
+    legs.push({ type: "TAKE_PROFIT", price: order.attachTakeProfit, suffix: "tp" });
+
+  for (const leg of legs) {
+    try {
+      await placeWorkingOrder({
+        userId: order.userId,
+        symbol: order.symbol,
+        side: exitSide,
+        quantity,
+        triggerPrice: new D(leg.price).toString(),
+        type: leg.type,
+        reduceOnly: true,
+        idempotencyKey: `wo_${order.id}_${leg.suffix}`,
+      });
+    } catch (error) {
+      console.error(`[working] bracket ${leg.type} for ${order.id} failed:`, error.message);
+    }
+  }
+}
+
+/**
  * Fills one triggered order. Returns the outcome so the caller can decide
  * whether to keep watching it: "retry" means a transient failure that a later
  * tick or reconcile should attempt again.
@@ -249,23 +319,40 @@ async function fillTriggered(order) {
   if (claim.count === 0) return "claimed";
 
   try {
+    // A LIMIT entry and a TAKE_PROFIT exit fill at the price the trader named,
+    // never worse — the instant between the market reaching it and the fill
+    // costs nothing. A STOP fills at the live market instead: a stop is not a
+    // promise of its price, and a loss cap that pretended to fill exactly at the
+    // trigger would teach that stops don't slip, when they do.
+    const atTrigger = order.type === "LIMIT" || order.type === "TAKE_PROFIT";
     const result = await orders.placeOrder({
       userId: order.userId,
       symbol: order.symbol,
       side: order.side,
       quantity: new D(order.quantity).toString(),
-      // Fill at the limit the trader named, not the live price a tick later —
-      // so a limit order never fills worse than its limit, and the instant
-      // between the market reaching it and the fill costs nothing.
-      fillPrice: new D(order.triggerPrice).toString(),
+      fillPrice: atTrigger ? new D(order.triggerPrice).toString() : null,
+      reduceOnly: order.reduceOnly,
       idempotencyKey: `wo_${order.id}`,
     });
+
+    // A reduce-only exit whose position was already closed (by the user, or by
+    // its OCO sibling) has nothing to reduce: placeOrder skips it rather than
+    // opening the opposite side, and there is no longer any order to fill.
+    if (result.skipped) {
+      await prisma.workingOrder.update({
+        where: { id: order.id },
+        data: { status: "CANCELLED", cancelReason: "Position already closed" },
+      });
+      console.warn(`[working] ${order.symbol} (${order.id}): position already closed`);
+      return "cancelled";
+    }
 
     await prisma.workingOrder.update({
       where: { id: order.id },
       data: { status: "FILLED", filledOrderId: result.order?.id ?? null },
     });
     console.log(`[working] filled ${order.side} ${order.quantity} ${order.symbol} (${order.id})`);
+    await attachBracket(order);
     return "filled";
   } catch (error) {
     // A 400 is a business refusal — the account can't clear the cash or margin

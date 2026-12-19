@@ -76,6 +76,14 @@ export const orbit = {
   me: () => api("/api/me"),
   wallet: () => api("/api/wallet"),
   portfolio: () => api("/api/portfolio"),
+  risk: () => api("/api/risk"),
+  analytics: () => api("/api/analytics"),
+  journal: () => api("/api/journal"),
+  createJournalEntry: ({ note, symbol, orderId, tags }) =>
+    api("/api/journal", { method: "POST", body: { note, symbol, orderId, tags } }),
+  updateJournalEntry: (id, changes) =>
+    api(`/api/journal/${id}`, { method: "PATCH", body: changes }),
+  deleteJournalEntry: (id) => api(`/api/journal/${id}`, { method: "DELETE" }),
   markets: () => api("/api/markets", { auth: false }),
   klines: (symbol, interval = "1h", limit = 120) =>
     api(`/api/markets/${symbol}/klines?interval=${interval}&limit=${limit}`, { auth: false }),
@@ -95,11 +103,14 @@ export const orbit = {
   /** Open (not-yet-filled) orders — limit orders in Phase 1. */
   workingOrders: (symbol) =>
     api(`/api/orders/working${symbol ? `?symbol=${symbol}` : ""}`),
-  /** Park a limit order. Same idempotency guarantee as a market order. */
-  placeWorkingOrder: ({ symbol, side, quantity, triggerPrice, idempotencyKey }) =>
+  /**
+   * Park a working order — a limit entry, or a reduce-only stop-loss or
+   * take-profit exit. Same idempotency guarantee as a market order.
+   */
+  placeWorkingOrder: ({ symbol, side, quantity, triggerPrice, type, reduceOnly, idempotencyKey }) =>
     api("/api/orders/working", {
       method: "POST",
-      body: { symbol, side, quantity, triggerPrice, idempotencyKey },
+      body: { symbol, side, quantity, triggerPrice, type, reduceOnly, idempotencyKey },
     }),
   /** Edit an open order's trigger price and/or quantity in place. */
   editWorkingOrder: (id, changes) =>

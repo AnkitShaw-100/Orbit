@@ -21,6 +21,8 @@ export default function PositionActions({
   onArm,
   onCancel,
   onConfirm,
+  /** Opens the stop-loss / take-profit form for this position. Optional. */
+  onSLTP,
 }) {
   const base =
     "inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-panel focus-visible:outline-none";
@@ -58,6 +60,15 @@ export default function PositionActions({
       >
         Add
       </button>
+      {onSLTP && (
+        <button
+          type="button"
+          onClick={onSLTP}
+          className={`${base} border border-line text-muted-foreground hover:border-brand/40 hover:text-brand`}
+        >
+          SL/TP
+        </button>
+      )}
       <button
         type="button"
         onClick={onArm}

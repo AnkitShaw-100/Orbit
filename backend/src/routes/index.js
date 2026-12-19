@@ -15,6 +15,9 @@ const market = require("../services/marketData.service");
 const orders = require("../services/order.service");
 const workingOrders = require("../services/workingOrders.service");
 const portfolio = require("../services/portfolio.service");
+const risk = require("../services/risk.service");
+const analytics = require("../services/analytics.service");
+const journal = require("../services/journal.service");
 
 const router = Router();
 
@@ -90,6 +93,91 @@ router.get(
   }),
 );
 
+router.get(
+  "/risk",
+  readLimiter,
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.json(await risk.getRisk(req.user.id));
+  }),
+);
+
+/* ------------------------------------------------------------ analytics */
+// Trading performance, derived from the transaction ledger — read-only.
+
+router.get(
+  "/analytics",
+  readLimiter,
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.json(await analytics.getAnalytics(req.user.id));
+  }),
+);
+
+/* -------------------------------------------------------------- journal */
+// The trader's own notes. Free-standing — a note may name a symbol and a fill.
+
+router.get(
+  "/journal",
+  readLimiter,
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.json({ entries: await journal.listJournal(req.user.id) });
+  }),
+);
+
+router.post(
+  "/journal",
+  accountLimiter,
+  authenticate,
+  body("note").isString().trim().notEmpty().withMessage("Write a note").isLength({ max: 4000 }),
+  body("symbol").optional({ values: "falsy" }).isString().trim().toUpperCase(),
+  body("orderId").optional({ values: "falsy" }).isUUID().withMessage("Not a valid order id"),
+  body("tags").optional().isArray({ max: 8 }).withMessage("Up to 8 tags"),
+  body("tags.*").optional().isString().trim().isLength({ max: 24 }),
+  validate,
+  asyncHandler(async (req, res) => {
+    const entry = await journal.createJournal(req.user.id, {
+      note: req.body.note,
+      symbol: req.body.symbol ?? null,
+      orderId: req.body.orderId ?? null,
+      tags: req.body.tags ?? [],
+    });
+    res.status(201).json({ entry });
+  }),
+);
+
+router.patch(
+  "/journal/:id",
+  accountLimiter,
+  authenticate,
+  param("id").isUUID().withMessage("Not a valid note id"),
+  body("note").optional().isString().trim().notEmpty().isLength({ max: 4000 }),
+  body("symbol").optional({ values: "falsy" }).isString().trim().toUpperCase(),
+  body("tags").optional().isArray({ max: 8 }),
+  body("tags.*").optional().isString().trim().isLength({ max: 24 }),
+  validate,
+  asyncHandler(async (req, res) => {
+    const entry = await journal.updateJournal(req.user.id, req.params.id, {
+      note: req.body.note,
+      symbol: req.body.symbol,
+      tags: req.body.tags,
+    });
+    res.json({ entry });
+  }),
+);
+
+router.delete(
+  "/journal/:id",
+  accountLimiter,
+  authenticate,
+  param("id").isUUID().withMessage("Not a valid note id"),
+  validate,
+  asyncHandler(async (req, res) => {
+    res.json(await journal.deleteJournal(req.user.id, req.params.id));
+  }),
+);
+
 router.post(
   "/orders",
   orderLimiter,
@@ -156,9 +244,12 @@ router.post(
   authenticate,
   body("symbol").isString().trim().toUpperCase().notEmpty().withMessage("Choose a market"),
   body("side").isIn(["BUY", "SELL"]).withMessage("Side must be BUY or SELL"),
-  body("type").optional().isIn(["LIMIT"]).withMessage("Unsupported order type"),
+  body("type").optional().isIn(["LIMIT", "STOP", "TAKE_PROFIT"]).withMessage("Unsupported order type"),
+  body("reduceOnly").optional().isBoolean().withMessage("reduceOnly must be true or false").toBoolean(),
   body("quantity").isFloat({ gt: 0 }).withMessage("Enter a quantity greater than zero"),
   body("triggerPrice").isFloat({ gt: 0 }).withMessage("Enter a trigger price greater than zero"),
+  body("attachStopLoss").optional({ values: "falsy" }).isFloat({ gt: 0 }).withMessage("Stop-loss must be greater than zero"),
+  body("attachTakeProfit").optional({ values: "falsy" }).isFloat({ gt: 0 }).withMessage("Take-profit must be greater than zero"),
   body("idempotencyKey").optional().isString().trim().isLength({ min: 8, max: 128 }),
   validate,
   asyncHandler(async (req, res) => {
@@ -168,6 +259,10 @@ router.post(
       side: req.body.side,
       quantity: req.body.quantity,
       triggerPrice: req.body.triggerPrice,
+      type: req.body.type ?? "LIMIT",
+      reduceOnly: req.body.reduceOnly ?? false,
+      attachStopLoss: req.body.attachStopLoss ?? null,
+      attachTakeProfit: req.body.attachTakeProfit ?? null,
       idempotencyKey: req.get("Idempotency-Key") ?? req.body.idempotencyKey ?? null,
     });
     res.status(201).json({ order });

@@ -80,6 +80,11 @@ async function placeOrder({
   side,
   quantity,
   liquidation = false,
+  // Reduce-only: the fill may only close or shrink the position it meets, never
+  // open or add to one. Set by the working-order engine for stop-loss and
+  // take-profit exits. Unlike a liquidation it is still bound by cash and margin
+  // — it is the user's order, not the platform's forced fix.
+  reduceOnly = false,
   idempotencyKey = null,
   // A server-set fill price, used only internally — by the working-order engine
   // to fill a limit order at its limit, never worse, regardless of where the
@@ -123,25 +128,29 @@ async function placeOrder({
     const held = new D(existing?.quantity ?? 0);
 
     /**
-     * A liquidation was sized from a snapshot the sweep took before this lock
-     * was held, and the short may have shrunk or been covered since — by the
-     * user closing it themselves, or by a second server instance sweeping the
-     * same account. Buying the stale size would land on a flat position and
-     * open a long, and liquidation skips the cash and margin checks that would
-     * otherwise refuse it, so it could overdraw the account outright.
-     *
-     * The locked read is the authority. Never buy back more than is short.
+     * A reduce-only order — a liquidation, or a stop-loss/take-profit exit — was
+     * sized from a snapshot taken before this lock was held, and the position
+     * may have shrunk, closed or flipped since: the user closing it themselves,
+     * or a second server instance acting on the same account. Filling the stale
+     * size could land on a flat position and open the opposite one, so the
+     * quantity is clamped to what is actually held and the order is skipped
+     * outright if it would no longer reduce. The locked read is the authority.
      */
-    const fillQuantity = liquidation ? D.min(requested, held.abs()) : requested;
+    const reducing = liquidation || reduceOnly;
+    const fillQuantity = reducing ? D.min(requested, held.abs()) : requested;
 
-    if (liquidation && (!held.isNegative() || isFlat(fillQuantity))) {
-      return {
-        order: null,
-        transaction: null,
-        balance: new D(wallet.balance),
-        liquidation,
-        skipped: true,
-      };
+    if (reducing) {
+      const opposesHold =
+        (held.isNegative() && side === "BUY") || (held.gt(0) && side === "SELL");
+      if (!opposesHold || isFlat(fillQuantity)) {
+        return {
+          order: null,
+          transaction: null,
+          balance: new D(wallet.balance),
+          liquidation,
+          skipped: true,
+        };
+      }
     }
 
     const delta = signedDelta(side, fillQuantity);
@@ -199,6 +208,18 @@ async function placeOrder({
 
     if (isFlat(result.quantity)) {
       if (existing) await tx.portfolio.delete({ where: { id: existing.id } });
+
+      // The position is now flat, so any reduce-only exit still waiting on it —
+      // a stop-loss, a take-profit, the sibling of whichever one just fired — has
+      // nothing left to close. Cancel them in the same transaction, so a closed
+      // position never leaves a live order behind (and a take-profit fill takes
+      // its stop-loss with it, and the other way round). Only ACTIVE orders are
+      // touched: an exit mid-fill is FILLING and claimed elsewhere, and a limit
+      // entry is not reduce-only, so neither is swept up here.
+      await tx.workingOrder.updateMany({
+        where: { userId, symbol, status: "ACTIVE", reduceOnly: true },
+        data: { status: "CANCELLED", cancelReason: "Position closed" },
+      });
     } else if (existing) {
       await tx.portfolio.update({
         where: { id: existing.id },
