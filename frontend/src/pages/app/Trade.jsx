@@ -307,14 +307,6 @@ export default function Trade() {
     );
   };
 
-  // The position's worth at this instant, from the live tick rather than the
-  // portfolio's last refetch — the same number the chart's entry line carries.
-  const entryPrice = heldQuantity ? Number(held.averagePrice) : null;
-  const livePnl =
-    entryPrice != null && price != null ? (price - entryPrice) * heldQuantity : null;
-  const livePnlPct =
-    livePnl != null ? (livePnl / (entryPrice * Math.abs(heldQuantity))) * 100 : null;
-
   /**
    * Under the chart, the way every trading terminal stacks it: the market on
    * top, what you hold in it underneath, the ticket alongside. Above the chart
@@ -590,19 +582,6 @@ export default function Trade() {
                   wraps them onto their own line — without it they fall to the
                   left of the wrapped row. */}
               <div className="ml-auto flex items-center gap-4">
-              {/* The position, restated where the eye already is: the chart
-                  draws the entry line, this says what it is worth. */}
-              {livePnl != null && (
-                <span className="tabular hidden items-center gap-2 text-xs sm:flex">
-                  <span className="text-faint">
-                    {heldQuantity < 0 ? "Short" : "Long"} {formatPrice(entryPrice)}
-                  </span>
-                  <span className={livePnl >= 0 ? "text-gain" : "text-loss"}>
-                    {signedUsd(livePnl)} ({signedPercent(livePnlPct)})
-                  </span>
-                </span>
-              )}
-
               <div className="flex items-center gap-1.5">
                 {/* Appears once the chart has been panned or zoomed; restores
                     the default view, parked just before the timeframe controls. */}
