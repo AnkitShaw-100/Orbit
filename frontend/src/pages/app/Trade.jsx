@@ -46,23 +46,44 @@ const tickerOf = baseAsset;
 const typeLabel = (type) =>
   type === "STOP" ? "STOP" : type === "TAKE_PROFIT" ? "TP" : "LIMIT";
 
-// Preset distances the quick buttons offer: a tight-to-wide stop, and a set of
-// targets that pair with them for a 1:1 up to a 1:4 reward.
-const SL_PCTS = [2, 5, 10];
+// Quick-button presets. The stop is sized as a slice of the account to risk —
+// the professional way round: fix the risk, let it set the distance. The target
+// is a plain price move, paired to give a 1:1 up to a 1:4 reward on a 1% stop.
+const RISK_PCTS = [0.5, 1, 2];
 const TP_PCTS = [5, 10, 20];
 
+/** Clean numeric string for a price input, with decimals scaled to its size. */
+function priceString(value, reference) {
+  if (!(value > 0)) return "";
+  const ref = Number(reference);
+  const decimals = ref >= 1000 ? 2 : ref >= 1 ? 4 : ref >= 0.01 ? 6 : 8;
+  return String(Number(value.toFixed(decimals)));
+}
+
 /**
- * A level `pct` percent away from a reference price, as a clean numeric string
- * for an input. `favourable` is the direction a win runs: a take-profit on a
- * long is above the reference, a stop-loss below. Decimals scale with the
- * price so a $0.0000042 coin keeps its precision and a $60,000 one stays tidy.
+ * A level `pct` percent away from a reference price. `favourable` is the
+ * direction a win runs: a take-profit on a long is above the reference.
  */
 function levelAtPct(reference, pct, favourable) {
   const ref = Number(reference);
   if (!(ref > 0)) return "";
-  const value = ref * (1 + (favourable ? pct : -pct) / 100);
-  const decimals = ref >= 1000 ? 2 : ref >= 1 ? 4 : ref >= 0.01 ? 6 : 8;
-  return String(Number(value.toFixed(decimals)));
+  return priceString(ref * (1 + (favourable ? pct : -pct) / 100), ref);
+}
+
+/**
+ * A stop price placed so that, if it is hit, the loss equals `riskPct` of the
+ * account balance. Distance = (balance × risk%) ÷ position size, taken off the
+ * reference on the losing side — below for a long, above for a short. Needs a
+ * size and a balance; returns "" if the risk is so wide the stop would be at or
+ * below zero.
+ */
+function stopAtRisk(reference, riskPct, quantity, balance, isLongSide) {
+  const ref = Number(reference);
+  const qty = Number(quantity);
+  const bal = Number(balance);
+  if (!(ref > 0) || !(qty > 0) || !(bal > 0)) return "";
+  const distance = (bal * riskPct) / 100 / qty;
+  return priceString(isLongSide ? ref - distance : ref + distance, ref);
 }
 
 const QUANTITY = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
@@ -265,6 +286,13 @@ export default function Trade() {
   const ticketTpPct =
     entryRef > 0 && tpNum > 0 && !ticketTpBad ? (Math.abs(tpNum - entryRef) / entryRef) * 100 : null;
   const ticketRR = ticketSlPct && ticketTpPct ? ticketTpPct / ticketSlPct : null;
+
+  // What the stop actually costs if it is hit: the loss in dollars, and that
+  // loss as a share of the balance — the number the risk buttons are set by.
+  const ticketSlRisk =
+    ticketSlPct != null && quantity > 0 ? quantity * Math.abs(entryRef - slNum) : null;
+  const ticketSlRiskPct = ticketSlRisk != null && cash > 0 ? (ticketSlRisk / cash) * 100 : null;
+  const canRiskSize = quantity > 0 && cash > 0 && entryRef > 0;
 
   const orderError = orderType === "LIMIT" ? placeWorkingOrder.error : placeOrder.error;
   const blocked =
@@ -909,13 +937,14 @@ export default function Trade() {
                   />
                 </div>
                 {entryRef > 0 && (
-                  <div className="mt-1.5 flex gap-1">
-                    {SL_PCTS.map((p) => (
+                  <div className="mt-1.5 flex gap-1" title="Risk this share of your balance">
+                    {RISK_PCTS.map((p) => (
                       <button
                         key={p}
                         type="button"
-                        onClick={() => setTicketSl(levelAtPct(entryRef, p, !buying))}
-                        className="tabular flex-1 rounded border border-line py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-loss/50 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                        disabled={!canRiskSize}
+                        onClick={() => setTicketSl(stopAtRisk(entryRef, p, quantity, cash, buying))}
+                        className="tabular flex-1 rounded border border-line py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-loss/50 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted-foreground"
                       >
                         {p}%
                       </button>
@@ -923,10 +952,16 @@ export default function Trade() {
                   </div>
                 )}
                 <span className="tabular mt-1 block text-[10px]">
-                  {ticketSlPct != null ? (
+                  {ticketSlRiskPct != null ? (
+                    <span className="text-loss">
+                      Risk {formatUsd(ticketSlRisk)} · {ticketSlRiskPct.toFixed(2)}% of bal
+                    </span>
+                  ) : ticketSlPct != null ? (
                     <span className="text-loss">Risk −{ticketSlPct.toFixed(2)}%</span>
                   ) : (
-                    <span className="text-faint">{buying ? "Below entry" : "Above entry"}</span>
+                    <span className="text-faint">
+                      {canRiskSize ? "% of balance to risk" : "Set a quantity first"}
+                    </span>
                   )}
                 </span>
               </label>
@@ -1259,6 +1294,10 @@ export default function Trade() {
         const slPct = mkt > 0 && slNum > 0 && !slBad ? (Math.abs(mkt - slNum) / mkt) * 100 : null;
         const tpPct = mkt > 0 && tpNum > 0 && !tpBad ? (Math.abs(tpNum - mkt) / mkt) * 100 : null;
         const rr = slPct && tpPct ? tpPct / slPct : null;
+        const sltpQty = sltpHolding ? Math.abs(Number(sltpHolding.quantity)) : 0;
+        const canRiskSize = sltpQty > 0 && cash > 0 && mkt > 0;
+        const slRisk = slPct != null ? sltpQty * Math.abs(mkt - slNum) : null;
+        const slRiskPct = slRisk != null && cash > 0 ? (slRisk / cash) * 100 : null;
         return (
           <Dialog
             open={Boolean(sltpArmed)}
@@ -1297,13 +1336,14 @@ export default function Trade() {
                     />
                   </div>
                   {mkt > 0 && (
-                    <div className="mt-1.5 flex gap-1">
-                      {SL_PCTS.map((p) => (
+                    <div className="mt-1.5 flex gap-1" title="Risk this share of your balance">
+                      {RISK_PCTS.map((p) => (
                         <button
                           key={p}
                           type="button"
-                          onClick={() => setSlPrice(levelAtPct(mkt, p, !isLong))}
-                          className="tabular flex-1 rounded border border-line py-1 text-[11px] text-muted-foreground transition-colors hover:border-loss/50 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                          disabled={!canRiskSize}
+                          onClick={() => setSlPrice(stopAtRisk(mkt, p, sltpQty, cash, isLong))}
+                          className="tabular flex-1 rounded border border-line py-1 text-[11px] text-muted-foreground transition-colors hover:border-loss/50 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           {p}%
                         </button>
@@ -1311,10 +1351,14 @@ export default function Trade() {
                     </div>
                   )}
                   <span className="tabular mt-1 block text-[10px]">
-                    {slPct != null ? (
+                    {slRiskPct != null ? (
+                      <span className="text-loss">
+                        Risk {formatUsd(slRisk)} · {slRiskPct.toFixed(2)}% of bal
+                      </span>
+                    ) : slPct != null ? (
                       <span className="text-loss">Risk −{slPct.toFixed(2)}%</span>
                     ) : (
-                      <span className="text-faint">{isLong ? "Below market" : "Above market"}</span>
+                      <span className="text-faint">% of balance to risk</span>
                     )}
                   </span>
                 </label>
