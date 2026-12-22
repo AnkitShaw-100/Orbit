@@ -77,12 +77,6 @@ export const orbit = {
   wallet: () => api("/api/wallet"),
   portfolio: () => api("/api/portfolio"),
   analytics: () => api("/api/analytics"),
-  journal: () => api("/api/journal"),
-  createJournalEntry: ({ note, symbol, orderId, tags }) =>
-    api("/api/journal", { method: "POST", body: { note, symbol, orderId, tags } }),
-  updateJournalEntry: (id, changes) =>
-    api(`/api/journal/${id}`, { method: "PATCH", body: changes }),
-  deleteJournalEntry: (id) => api(`/api/journal/${id}`, { method: "DELETE" }),
   markets: () => api("/api/markets", { auth: false }),
   klines: (symbol, interval = "1h", limit = 120) =>
     api(`/api/markets/${symbol}/klines?interval=${interval}&limit=${limit}`, { auth: false }),

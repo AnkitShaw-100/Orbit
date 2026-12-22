@@ -48,35 +48,6 @@ export function useAnalytics() {
   });
 }
 
-/** The trading journal — the trader's own notes. */
-export function useJournal() {
-  return useQuery({ queryKey: ["journal"], queryFn: orbit.journal });
-}
-
-export function useCreateJournalEntry() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (entry) => orbit.createJournalEntry(entry),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["journal"] }),
-  });
-}
-
-export function useUpdateJournalEntry() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...changes }) => orbit.updateJournalEntry(id, changes),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["journal"] }),
-  });
-}
-
-export function useDeleteJournalEntry() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id) => orbit.deleteJournalEntry(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["journal"] }),
-  });
-}
-
 export function useTransactions(limit = 50) {
   return useQuery({
     queryKey: ["transactions", limit],
