@@ -5,7 +5,7 @@ Build one at a time; discuss each design before implementing.
 
 | # | Feature group | Status |
 |---|---------------|--------|
-| 7 | Portfolio analytics | Done (`/performance`, derived from the ledger). The trading journal was dropped. |
+| 7 | Portfolio analytics | Done (`/performance`, derived from the ledger). The trading journal was dropped and its table removed. |
 | 9 | Risk dashboard | Dropped — risk shows inline on the Trade ticket. |
 | 6 | Watchlists · alerts · notifications | Dropped. |
 | 8 | Order book · market depth | Done (`/api/markets/:symbol/depth` + Order book panel on Trade) |
