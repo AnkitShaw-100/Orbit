@@ -312,22 +312,6 @@ export default function Trade() {
       ? `${formatUsd(newExposure)} of short exposure — only ${formatUsd(shortCapacity)} of room`
       : null;
 
-  /** Plain description of what this order does to the position. */
-  const intent = (() => {
-    if (side === "BUY") {
-      if (heldQuantity < 0) {
-        return quantity >= Math.abs(heldQuantity)
-          ? `Covers your ${coin.ticker} short` + (quantity > Math.abs(heldQuantity) ? " and opens a long" : "")
-          : `Covers ${quantity.toFixed(6)} of your short`;
-      }
-      return `Buys ${quantity.toFixed(6)} ${coin.ticker}`;
-    }
-
-    if (longQuantity === 0) return `Opens a ${quantity.toFixed(6)} ${coin.ticker} short`;
-    if (quantity <= longQuantity) return `Sells ${quantity.toFixed(6)} of your holding`;
-    return `Closes your holding and shorts ${opensShort.toFixed(6)} ${coin.ticker}`;
-  })();
-
   /** Records what actually filled, straight from the server's response. */
   const showReceipt = (filledSide) => (result) =>
     setReceipt({
@@ -809,35 +793,6 @@ export default function Trade() {
                 {option === "BUY" ? "Buy" : "Sell"}
               </button>
             ))}
-          </div>
-
-          {/* What the order is and what it will do to the position, together —
-              they are one thought, and two separate paragraphs read as two. */}
-          <div className="mt-4 rounded-xl border border-line bg-panel-2 px-3.5 py-3 text-[11px] leading-relaxed">
-            <p className="text-muted-foreground">
-              {orderType === "LIMIT" ? (
-                limitPx > 0 ? (
-                  <>
-                    Limit order — fills when {coin.ticker} trades at{" "}
-                    <span className="tabular text-foreground">{formatPrice(limitPx)}</span> or{" "}
-                    {side === "BUY" ? "below" : "above"}.
-                  </>
-                ) : (
-                  <>Limit order — set a trigger price below.</>
-                )
-              ) : (
-                <>
-                  Market order — fills immediately at{" "}
-                  <span className="tabular text-foreground">{formatPrice(price)}</span>.
-                </>
-              )}
-            </p>
-            <p className="mt-1 text-foreground">{intent}</p>
-            {newExposure > 0 && (
-              <p className="mt-1 text-faint">
-                Short proceeds aren't credited — your P&amp;L lands when you buy it back.
-              </p>
-            )}
           </div>
 
           {orderType === "LIMIT" && (
