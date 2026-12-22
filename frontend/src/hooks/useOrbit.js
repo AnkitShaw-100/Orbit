@@ -35,6 +35,21 @@ export function usePortfolio() {
   });
 }
 
+/**
+ * The top of the order book for a market. Public data, polled while the tab is
+ * visible — the server caches it for a second, so this costs one upstream call
+ * however many people are watching.
+ */
+export function useDepth(symbol) {
+  return useQuery({
+    queryKey: ["depth", symbol],
+    queryFn: () => orbit.depth(symbol),
+    enabled: Boolean(symbol),
+    refetchInterval: 2_000,
+    placeholderData: (previous) => previous,
+  });
+}
+
 export function useOrders(limit = 50) {
   return useQuery({ queryKey: ["orders", limit], queryFn: () => orbit.orders(limit) });
 }

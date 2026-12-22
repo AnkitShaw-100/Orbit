@@ -312,6 +312,42 @@ async function fetchKlines(symbol, interval = "1h", limit = 120) {
   throw new ApiError(502, "Couldn't load candles right now. Try again shortly.");
 }
 
+// One upstream call per symbol per second, however many users are watching:
+// the book is shared, and Orbit's exchange IP budget is not.
+const DEPTH_TTL_MS = 1000;
+const depthCache = new Map(); // symbol -> { at, levels, pending }
+
+async function fetchDepth(symbol, limit = 15) {
+  if (!isSupported(symbol)) throw ApiError.badRequest(`Orbit doesn't list ${symbol}`);
+
+  const top = (book) => ({ bids: book.bids.slice(0, limit), asks: book.asks.slice(0, limit) });
+
+  const cached = depthCache.get(symbol);
+  if (cached?.levels && Date.now() - cached.at < DEPTH_TTL_MS) return top(cached.levels);
+  // Callers that arrive while a fetch is in flight share it.
+  if (cached?.pending) return top(await cached.pending);
+
+  const ordered = [provider, ...PROVIDERS.filter((candidate) => candidate !== provider)];
+  const pending = (async () => {
+    const failures = [];
+    for (const candidate of ordered) {
+      try {
+        const book = await candidate.depth(symbol, 20);
+        depthCache.set(symbol, { at: Date.now(), levels: book });
+        return book;
+      } catch (error) {
+        failures.push(`${candidate.name}: ${error.message}`);
+      }
+    }
+    depthCache.delete(symbol);
+    console.warn("[market] depth failed —", failures.join(" | "));
+    throw new ApiError(502, "Couldn't load the order book right now. Try again shortly.");
+  })();
+
+  depthCache.set(symbol, { ...(cached ?? {}), pending });
+  return top(await pending);
+}
+
 module.exports = {
   start,
   stop,
@@ -321,6 +357,7 @@ module.exports = {
   isSupported,
   getExecutionPrice,
   fetchKlines,
+  fetchDepth,
   get isConnected() {
     return connected;
   },

@@ -95,6 +95,13 @@ async function klines(symbol, interval, limit) {
     .reverse();
 }
 
+/** Bybit sends bids ("b") and asks ("a") already sorted best-first. */
+async function depth(symbol, limit) {
+  const result = await get(`/v5/market/orderbook?category=spot&symbol=${symbol}&limit=${limit}`);
+  const level = ([price, quantity]) => ({ price: Number(price), quantity: Number(quantity) });
+  return { bids: result.b.map(level), asks: result.a.map(level) };
+}
+
 /**
  * Bybit subscribes over the socket rather than in the URL, and closes a
  * connection it has not heard from — hence the heartbeat, which is cleared on
@@ -154,4 +161,4 @@ function parse(raw) {
   };
 }
 
-module.exports = { name: "Bybit", tickers, klines, openSocket, parse };
+module.exports = { name: "Bybit", tickers, klines, depth, openSocket, parse };

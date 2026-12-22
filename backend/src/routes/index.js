@@ -7,6 +7,7 @@ const {
   readLimiter,
   orderLimiter,
   klineLimiter,
+  depthLimiter,
   accountLimiter,
 } = require("../middleware/rateLimit");
 const asyncHandler = require("../utils/asyncHandler");
@@ -48,6 +49,18 @@ router.get(
       req.query.limit ?? 120,
     );
     res.json({ symbol: req.params.symbol, candles });
+  }),
+);
+
+router.get(
+  "/markets/:symbol/depth",
+  depthLimiter,
+  param("symbol").isString().trim().toUpperCase(),
+  query("limit").optional().isInt({ min: 5, max: 20 }).toInt(),
+  validate,
+  asyncHandler(async (req, res) => {
+    const book = await market.fetchDepth(req.params.symbol, req.query.limit ?? 12);
+    res.json({ symbol: req.params.symbol, ...book });
   }),
 );
 

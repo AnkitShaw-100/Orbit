@@ -78,6 +78,8 @@ export const orbit = {
   portfolio: () => api("/api/portfolio"),
   analytics: () => api("/api/analytics"),
   markets: () => api("/api/markets", { auth: false }),
+  depth: (symbol, limit = 20) =>
+    api(`/api/markets/${symbol}/depth?limit=${limit}`, { auth: false }),
   klines: (symbol, interval = "1h", limit = 120) =>
     api(`/api/markets/${symbol}/klines?interval=${interval}&limit=${limit}`, { auth: false }),
   orders: (limit = 50) => api(`/api/orders?limit=${limit}`),

@@ -94,6 +94,13 @@ async function klines(symbol, interval, limit) {
   }));
 }
 
+/** Top of the book, as [{ price, quantity }] — bids high-to-low, asks low-to-high. */
+async function depth(symbol, limit) {
+  const book = await get(`/api/v3/depth?symbol=${symbol}&limit=${limit}`);
+  const level = ([price, quantity]) => ({ price: Number(price), quantity: Number(quantity) });
+  return { bids: book.bids.map(level), asks: book.asks.map(level) };
+}
+
 /**
  * One combined stream for all listed pairs. Subscribing per symbol rather than
  * to !ticker@arr matters: the all-market stream pushes every pair on Binance
@@ -133,4 +140,4 @@ function parse(raw) {
   };
 }
 
-module.exports = { name: "Binance", tickers, klines, openSocket, parse };
+module.exports = { name: "Binance", tickers, klines, depth, openSocket, parse };

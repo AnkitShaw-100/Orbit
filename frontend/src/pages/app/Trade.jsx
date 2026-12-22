@@ -6,6 +6,7 @@ import CandleChart from "@/components/landing/CandleChart";
 import CoinCell, { SideBadge } from "@/components/app/CoinCell";
 import PositionActions from "@/components/app/PositionActions";
 import MarketSelect from "@/components/app/MarketSelect";
+import OrderBook from "@/components/app/OrderBook";
 import { Panel } from "@/components/app/Panel";
 import { LiveDot } from "@/components/app/Toolbar";
 import { Loading } from "@/components/app/QueryState";
@@ -730,6 +731,17 @@ export default function Trade() {
             <Loading label="Loading candles" />
           )}
         </Panel>
+
+        {/* Clicking a level turns the ticket into a limit order at that price. */}
+        <OrderBook
+          symbol={coin.symbol}
+          ticker={coin.ticker}
+          className="order-6 xl:order-0"
+          onPickPrice={(picked) => {
+            setOrderType("LIMIT");
+            setLimitPrice(String(picked));
+          }}
+        />
 
         {positionsPanel}
         {openOrdersPanel}
