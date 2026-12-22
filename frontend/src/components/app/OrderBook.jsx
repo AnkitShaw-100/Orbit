@@ -36,6 +36,7 @@ function Side({ rows, tone, max, onPick }) {
       key={row.price}
       type="button"
       onClick={() => onPick?.(row.price)}
+      aria-label={`Limit order at ${formatPrice(row.price)}`}
       title="Use this price for a limit order"
       className="relative grid w-full grid-cols-3 px-5 py-[3px] text-right text-[11px] transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none sm:px-6"
     >
@@ -84,7 +85,9 @@ function DepthChart({ bids, asks }) {
   const bidSteps = steps(bids, lo);
   const askSteps = steps(asks, hi);
   const bidBase = `${x(lo).toFixed(1)},${h} ${x(bids[0].price).toFixed(1)},${h}`;
-  const askBase = `${x(asks[0].price).toFixed(1)},${h} ${x(hi).toFixed(1)},${h}`;
+  // The polygon must close by walking back along the floor: asks run outward
+  // to `hi`, so the floor is traced from `hi` back in to the best ask.
+  const askBase = `${x(hi).toFixed(1)},${h} ${x(asks[0].price).toFixed(1)},${h}`;
 
   return (
     <svg
