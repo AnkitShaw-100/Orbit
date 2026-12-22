@@ -35,19 +35,6 @@ export function usePortfolio() {
   });
 }
 
-/**
- * The account's risk picture — exposure, margin ratio and per-position
- * liquidation. Valued from live prices server-side, so it polls like the
- * portfolio does rather than waiting on an order to change.
- */
-export function useRisk() {
-  return useQuery({
-    queryKey: ["risk"],
-    queryFn: orbit.risk,
-    refetchInterval: 20_000,
-  });
-}
-
 export function useOrders(limit = 50) {
   return useQuery({ queryKey: ["orders", limit], queryFn: () => orbit.orders(limit) });
 }

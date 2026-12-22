@@ -15,7 +15,6 @@ const market = require("../services/marketData.service");
 const orders = require("../services/order.service");
 const workingOrders = require("../services/workingOrders.service");
 const portfolio = require("../services/portfolio.service");
-const risk = require("../services/risk.service");
 const analytics = require("../services/analytics.service");
 const journal = require("../services/journal.service");
 
@@ -90,15 +89,6 @@ router.get(
   authenticate,
   asyncHandler(async (req, res) => {
     res.json(await portfolio.getPortfolio(req.user.id));
-  }),
-);
-
-router.get(
-  "/risk",
-  readLimiter,
-  authenticate,
-  asyncHandler(async (req, res) => {
-    res.json(await risk.getRisk(req.user.id));
   }),
 );
 

@@ -14,7 +14,6 @@ const TITLES = {
   "/dashboard": "Dashboard",
   "/markets": "Markets",
   "/trade": "Trade",
-  "/risk": "Risk",
   "/performance": "Performance",
   "/transactions": "Transactions",
   "/profile": "Profile",

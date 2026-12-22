@@ -76,7 +76,6 @@ export const orbit = {
   me: () => api("/api/me"),
   wallet: () => api("/api/wallet"),
   portfolio: () => api("/api/portfolio"),
-  risk: () => api("/api/risk"),
   analytics: () => api("/api/analytics"),
   journal: () => api("/api/journal"),
   createJournalEntry: ({ note, symbol, orderId, tags }) =>
