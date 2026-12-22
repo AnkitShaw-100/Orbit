@@ -69,33 +69,37 @@ export default function Sidebar({ collapsed = false, onToggle }) {
         collapsed ? "w-[68px] px-2.5" : "w-60 px-4"
       } py-5`}
     >
-      <NavLink to="/" className="mb-3 flex items-center gap-2 px-1.5">
-        <OrbitMark className="size-7 shrink-0 text-brand" title="Orbit" />
-        <span className={`font-display text-lg font-bold tracking-tight text-foreground ${collapsed ? "sr-only" : ""}`}>
-          Orbit
-        </span>
-      </NavLink>
-
-      {/* Collapse toggle at the top, where it is easy to find. Desktop only —
-          the mobile drawer is always full width. */}
-      {onToggle && (
-        <button
-          type="button"
-          onClick={onToggle}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className={`mb-4 flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground ${
-            collapsed ? "justify-center" : ""
-          }`}
-        >
-          {collapsed ? (
-            <PanelLeftOpen className="size-4.5 shrink-0" aria-hidden="true" />
-          ) : (
-            <PanelLeftClose className="size-4.5 shrink-0" aria-hidden="true" />
-          )}
-          <span className={collapsed ? "sr-only" : ""}>Collapse</span>
-        </button>
-      )}
+      {/* Brand on the left, a single collapse toggle on its right. When the
+          rail is slim there is only room for the toggle, so the brand steps
+          aside and the icon centres. Desktop only — the mobile drawer passes
+          no onToggle and is always full width. */}
+      <div className="mb-6 flex items-center px-1.5">
+        {!collapsed && (
+          <NavLink to="/" className="flex min-w-0 items-center gap-2">
+            <OrbitMark className="size-7 shrink-0 text-brand" title="Orbit" />
+            <span className="font-display text-lg font-bold tracking-tight text-foreground">
+              Orbit
+            </span>
+          </NavLink>
+        )}
+        {onToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={`grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground ${
+              collapsed ? "mx-auto" : "ml-auto"
+            }`}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="size-4.5" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="size-4.5" aria-hidden="true" />
+            )}
+          </button>
+        )}
+      </div>
 
       <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
         {LINKS.map((link) => (
