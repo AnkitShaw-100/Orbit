@@ -14,6 +14,8 @@ const TITLES = {
   "/dashboard": "Dashboard",
   "/markets": "Markets",
   "/trade": "Trade",
+  "/risk": "Risk",
+  "/performance": "Performance",
   "/transactions": "Transactions",
   "/profile": "Profile",
   "/settings": "Settings",
@@ -34,6 +36,28 @@ const TITLES = {
  */
 export default function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // The desktop rail can be slimmed to icons only; the choice is remembered
+  // across visits. The mobile drawer is always full width — a slim drawer is
+  // just a worse drawer.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("orbit:sidebar") === "collapsed";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () =>
+    setSidebarCollapsed((value) => {
+      const next = !value;
+      try {
+        localStorage.setItem("orbit:sidebar", next ? "collapsed" : "open");
+      } catch {
+        /* storage may be unavailable; the toggle still works for the session */
+      }
+      return next;
+    });
+
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
@@ -69,7 +93,7 @@ export default function AppShell() {
       {/* Pinned to the viewport with its own scroll, so a long page never
           drags the navigation out of reach. */}
       <div className="sticky top-0 hidden h-screen shrink-0 lg:block">
-        <Sidebar />
+        <Sidebar collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
       </div>
 
       {drawerOpen && (

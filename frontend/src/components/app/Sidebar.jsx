@@ -6,6 +6,8 @@ import {
   Store,
   ShieldAlert,
   LineChart,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings as SettingsIcon,
   User,
 } from "lucide-react";
@@ -60,10 +62,10 @@ function Item({ to, label, icon: Icon, collapsed }) {
   );
 }
 
-export default function Sidebar({ collapsed = false }) {
+export default function Sidebar({ collapsed = false, onToggle }) {
   return (
     <aside
-      className={`flex h-full flex-col border-r border-line bg-panel ${
+      className={`flex h-full flex-col border-r border-line bg-panel transition-[width] duration-200 ${
         collapsed ? "w-[68px] px-2.5" : "w-60 px-4"
       } py-5`}
     >
@@ -84,6 +86,27 @@ export default function Sidebar({ collapsed = false }) {
         {FOOTER_LINKS.map((link) => (
           <Item key={link.to} {...link} collapsed={collapsed} />
         ))}
+
+        {/* Collapse toggle — only on desktop, where a slimmer rail is a real
+            choice; the mobile drawer is always full width. */}
+        {onToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={`mt-1 flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground ${
+              collapsed ? "justify-center" : ""
+            }`}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="size-4.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="size-4.5 shrink-0" aria-hidden="true" />
+            )}
+            <span className={collapsed ? "sr-only" : ""}>Collapse</span>
+          </button>
+        )}
       </div>
     </aside>
   );
