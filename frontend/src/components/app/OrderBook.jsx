@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Panel } from "@/components/app/Panel";
 import { useDepth } from "@/hooks/useOrbit";
 import { formatPrice } from "@/lib/format";
@@ -53,79 +53,8 @@ function Side({ rows, tone, max, onPick }) {
   ));
 }
 
-/**
- * Cumulative depth as a stepped area: bids falling away to the left of the mid
- * price, asks climbing to the right. A wall shows as a cliff, thin liquidity as
- * a shallow slope — the shape is the point, so the axes are left off.
- */
-function DepthChart({ bids, asks }) {
-  const w = 480;
-  const h = 200;
-
-  if (!bids.length || !asks.length) return null;
-
-  const lo = bids[bids.length - 1].price;
-  const hi = asks[asks.length - 1].price;
-  const maxTotal = Math.max(bids[bids.length - 1].total, asks[asks.length - 1].total);
-  const x = (price) => ((price - lo) / (hi - lo || 1)) * w;
-  const y = (total) => h - (total / maxTotal) * (h - 8);
-
-  // Walk outward from the spread, holding each level's total until the next.
-  const steps = (levels, edge) => {
-    const points = [];
-    levels.forEach((level, index) => {
-      const previous = index ? levels[index - 1].total : 0;
-      points.push(`${x(level.price).toFixed(1)},${y(previous).toFixed(1)}`);
-      points.push(`${x(level.price).toFixed(1)},${y(level.total).toFixed(1)}`);
-    });
-    const last = levels[levels.length - 1];
-    points.push(`${x(edge).toFixed(1)},${y(last.total).toFixed(1)}`);
-    return points;
-  };
-
-  const bidSteps = steps(bids, lo);
-  const askSteps = steps(asks, hi);
-  const bidBase = `${x(lo).toFixed(1)},${h} ${x(bids[0].price).toFixed(1)},${h}`;
-  // The polygon must close by walking back along the floor: asks run outward
-  // to `hi`, so the floor is traced from `hi` back in to the best ask.
-  const askBase = `${x(hi).toFixed(1)},${h} ${x(asks[0].price).toFixed(1)},${h}`;
-
-  return (
-    <svg
-      viewBox={`0 0 ${w} ${h}`}
-      className="h-48 w-full"
-      preserveAspectRatio="none"
-      role="img"
-      aria-label="Cumulative market depth"
-    >
-      <polygon points={`${bidBase} ${bidSteps.join(" ")}`} fill="var(--color-gain)" fillOpacity="0.18" />
-      <polyline
-        points={bidSteps.join(" ")}
-        fill="none"
-        stroke="var(--color-gain)"
-        strokeWidth="1.5"
-        vectorEffect="non-scaling-stroke"
-      />
-      <polygon points={`${askBase} ${askSteps.join(" ")}`} fill="var(--color-loss)" fillOpacity="0.18" />
-      <polyline
-        points={askSteps.join(" ")}
-        fill="none"
-        stroke="var(--color-loss)"
-        strokeWidth="1.5"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
-}
-
-const TABS = [
-  { id: "book", label: "Book" },
-  { id: "depth", label: "Depth" },
-];
-
 export default function OrderBook({ symbol, onPickPrice, className = "" }) {
   const depth = useDepth(symbol);
-  const [tab, setTab] = useState("book");
 
   const book = useMemo(() => {
     if (!depth.data) return null;
@@ -157,28 +86,20 @@ export default function OrderBook({ symbol, onPickPrice, className = "" }) {
   return (
     <Panel
       title="Order book"
+      // Said up in the header, not only the footnote: this is Binance's book,
+      // not Orbit's, and that should be clear before a single row is read.
+      action={
+        depth.data?.source && (
+          <span
+            title={`Live order book from ${depth.data.source}`}
+            className="rounded-full bg-foreground/8 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-muted-foreground"
+          >
+            {depth.data.source}
+          </span>
+        )
+      }
       bodyClassName="flex flex-1 flex-col p-0"
       className={`flex flex-col ${className}`}
-      action={
-        <div role="radiogroup" aria-label="Order book view" className="flex gap-1">
-          {TABS.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={tab === option.id}
-              onClick={() => setTab(option.id)}
-              className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                tab === option.id
-                  ? "bg-brand text-ink"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      }
     >
       {!book ? (
         <p className="px-4 py-10 text-center text-sm text-muted-foreground">
@@ -186,42 +107,31 @@ export default function OrderBook({ symbol, onPickPrice, className = "" }) {
         </p>
       ) : (
         <>
-          {tab === "book" ? (
-            <div className="py-2">
-              <div className="grid grid-cols-3 px-4 pb-1.5 text-right text-[10px] tracking-[0.12em] text-faint uppercase">
-                <span className="text-left">Price</span>
-                <span>Size</span>
-                <span>Total</span>
-              </div>
-
-              {/* Asks run away from the spread, so reverse them: the best ask
-                  sits just above the mid price, the way a ladder reads. */}
-              <Side rows={[...visibleAsks].reverse()} tone="ask" max={book.max} onPick={onPickPrice} />
-
-              <div className="my-1 flex items-center justify-between border-y border-line px-4 py-1.5 text-[11px]">
-                <span className="tabular font-display text-sm font-bold text-foreground">
-                  {formatPrice(book.mid)}
-                </span>
-                <span
-                  className="tabular whitespace-nowrap text-muted-foreground"
-                  title={`${book.spreadPct.toFixed(3)}% of the mid price`}
-                >
-                  Spread {formatPrice(book.spread)}
-                </span>
-              </div>
-
-              <Side rows={visibleBids} tone="bid" max={book.max} onPick={onPickPrice} />
+          <div className="py-2">
+            <div className="grid grid-cols-3 px-4 pb-1.5 text-right text-[10px] tracking-[0.12em] text-faint uppercase">
+              <span className="text-left">Price</span>
+              <span>Size</span>
+              <span>Total</span>
             </div>
-          ) : (
-            <div className="px-4 py-4">
-              <DepthChart bids={book.bids} asks={book.asks} />
-              <div className="mt-2 flex justify-between text-[11px] text-muted-foreground">
-                <span className="tabular text-gain">{formatPrice(book.bids[book.bids.length - 1].price)}</span>
-                <span className="tabular text-foreground">{formatPrice(book.mid)}</span>
-                <span className="tabular text-loss">{formatPrice(book.asks[book.asks.length - 1].price)}</span>
-              </div>
+
+            {/* Asks run away from the spread, so reverse them: the best ask
+                sits just above the mid price, the way a ladder reads. */}
+            <Side rows={[...visibleAsks].reverse()} tone="ask" max={book.max} onPick={onPickPrice} />
+
+            <div className="my-1 flex items-center justify-between border-y border-line px-4 py-1.5 text-[11px]">
+              <span className="tabular font-display text-sm font-bold text-foreground">
+                {formatPrice(book.mid)}
+              </span>
+              <span
+                className="tabular whitespace-nowrap text-muted-foreground"
+                title={`${book.spreadPct.toFixed(3)}% of the mid price`}
+              >
+                Spread {formatPrice(book.spread)}
+              </span>
             </div>
-          )}
+
+            <Side rows={visibleBids} tone="bid" max={book.max} onPick={onPickPrice} />
+          </div>
 
           {/* Buy vs sell pressure across the visible book. */}
           <div className="mt-auto border-t border-line px-4 py-3">
@@ -233,7 +143,7 @@ export default function OrderBook({ symbol, onPickPrice, className = "" }) {
               <div className="bg-gain" style={{ width: `${book.bidShare}%` }} />
             </div>
             <p className="mt-2 text-[10px] text-faint">
-              Live {depth.data.source} market depth — other traders' orders, not Orbit's.
+              Live {depth.data.source} order book — other traders' orders, not Orbit's.
             </p>
           </div>
         </>

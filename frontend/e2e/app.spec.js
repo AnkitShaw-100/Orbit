@@ -39,14 +39,8 @@ test.describe("trade page", () => {
     });
     await expect(book.getByText(/Spread/)).toBeVisible();
     await expect(book.getByText(/Bids \d+%/)).toBeVisible();
-  });
-
-  test("the Depth tab draws the cumulative chart", async ({ page }) => {
-    const book = page.locator("section", { hasText: "Order book" }).first();
-    await expect(book.getByText(/Spread/)).toBeVisible({ timeout: 15_000 });
-
-    await book.getByRole("radio", { name: "Depth" }).click();
-    await expect(book.getByRole("img", { name: "Cumulative market depth" })).toBeVisible();
+    // Says where the book comes from, in the header.
+    await expect(book.getByTitle(/Live order book from (Binance|Bybit)/)).toBeVisible();
   });
 
   test("clicking a level makes it a limit order at that price", async ({ page }) => {
