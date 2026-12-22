@@ -309,7 +309,7 @@ export default function Trade() {
   const warning = overCash
     ? `That leaves you ${formatUsd(cashAfter)} — you have ${formatUsd(cash)} in cash`
     : overMargin
-      ? `That would open ${formatUsd(newExposure)} of short exposure — you have ${formatUsd(shortCapacity)} of room`
+      ? `${formatUsd(newExposure)} of short exposure — only ${formatUsd(shortCapacity)} of room`
       : null;
 
   /** Plain description of what this order does to the position. */
@@ -835,9 +835,7 @@ export default function Trade() {
             <p className="mt-1 text-foreground">{intent}</p>
             {newExposure > 0 && (
               <p className="mt-1 text-faint">
-                Short proceeds aren't added to your balance — you keep{" "}
-                {formatUsd(cash)} either way, and the profit or loss lands when
-                you buy it back.
+                Short proceeds aren't credited — your P&amp;L lands when you buy it back.
               </p>
             )}
           </div>
