@@ -84,6 +84,13 @@ const klineLimiter = limiter({
   message: "Too many chart requests. Wait a moment before changing timeframe again.",
 });
 
+/** The order book is polled every second or two while the Trade page is open. */
+const depthLimiter = limiter({
+  capacity: 120,
+  perMinute: 90,
+  message: "Too many order book requests. Slow down for a moment.",
+});
+
 /**
  * Resetting and deleting an account: rare, irreversible, and expensive, since
  * each one deletes every row an account owns. Nobody legitimately does this
@@ -111,4 +118,4 @@ const accountLimiter = limiter({
 const authFailures = new TokenBucket({ capacity: 10, refillPerSecond: 10 / 300 });
 registry.add(authFailures);
 
-module.exports = { readLimiter, orderLimiter, klineLimiter, accountLimiter, authFailures };
+module.exports = { readLimiter, orderLimiter, klineLimiter, depthLimiter, accountLimiter, authFailures };

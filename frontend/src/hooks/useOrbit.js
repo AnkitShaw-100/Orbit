@@ -36,15 +36,17 @@ export function usePortfolio() {
 }
 
 /**
- * The account's risk picture — exposure, margin ratio and per-position
- * liquidation. Valued from live prices server-side, so it polls like the
- * portfolio does rather than waiting on an order to change.
+ * The top of the order book for a market. Public data, polled while the tab is
+ * visible — the server caches it for a second, so this costs one upstream call
+ * however many people are watching.
  */
-export function useRisk() {
+export function useDepth(symbol) {
   return useQuery({
-    queryKey: ["risk"],
-    queryFn: orbit.risk,
-    refetchInterval: 20_000,
+    queryKey: ["depth", symbol],
+    queryFn: () => orbit.depth(symbol),
+    enabled: Boolean(symbol),
+    refetchInterval: 2_000,
+    placeholderData: (previous) => previous,
   });
 }
 
@@ -58,35 +60,6 @@ export function useAnalytics() {
     queryKey: ["analytics"],
     queryFn: orbit.analytics,
     refetchInterval: 30_000,
-  });
-}
-
-/** The trading journal — the trader's own notes. */
-export function useJournal() {
-  return useQuery({ queryKey: ["journal"], queryFn: orbit.journal });
-}
-
-export function useCreateJournalEntry() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (entry) => orbit.createJournalEntry(entry),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["journal"] }),
-  });
-}
-
-export function useUpdateJournalEntry() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...changes }) => orbit.updateJournalEntry(id, changes),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["journal"] }),
-  });
-}
-
-export function useDeleteJournalEntry() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id) => orbit.deleteJournalEntry(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["journal"] }),
   });
 }
 

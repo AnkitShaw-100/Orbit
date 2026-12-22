@@ -353,7 +353,7 @@
 }
 
 .section {
-  padding-block: 5rem;
+  padding-block: 3rem;
 }
 
 @media (min-width: 640px) {
@@ -363,7 +363,7 @@
   }
 
   .section {
-    padding-block: 7rem;
+    padding-block: 4.5rem;
   }
 }
 
@@ -415,13 +415,8 @@
   scroll-margin-top: calc(var(--nav-h) + 1rem);
 }
 
-/* Every section boundary gets the same hairline, applied by position rather
-   than per-component — so a section can be reordered or removed without
-   leaving a stray rule or a missing one. The first section has no rule above
-   it because the navbar already closes the hero. */
-.page > section + section {
-  border-top: 1px solid var(--surface-line);
-}
+/* Section boundaries carry no divider — the spacing alone separates them, for
+   a cleaner, more continuous page. */
 
 /* Both themes get a real colour scheme so form controls, scrollbars and
    selection highlights come from the OS in the right palette. */

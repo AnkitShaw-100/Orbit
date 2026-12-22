@@ -1,24 +1,10 @@
-import { useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, TrendingUp, Trophy, Percent, Activity, NotebookPen } from "lucide-react";
+import { useMemo } from "react";
+import { TrendingUp, Trophy, Percent, Activity } from "lucide-react";
 import CoinCell from "@/components/app/CoinCell";
 import { Panel, StatCard } from "@/components/app/Panel";
 import { Failed, Loading } from "@/components/app/QueryState";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import {
-  useAnalytics,
-  useJournal,
-  useCreateJournalEntry,
-  useUpdateJournalEntry,
-  useDeleteJournalEntry,
-} from "@/hooks/useOrbit";
+import { useAnalytics } from "@/hooks/useOrbit";
 import { formatUsd, signedUsd } from "@/lib/format";
-
-const WHEN = new Intl.DateTimeFormat("en-GB", {
-  day: "2-digit",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 /** Cumulative realized-P&L curve. Zero-baselined, coloured by where it ends. */
 function PnlCurve({ values }) {
@@ -78,110 +64,8 @@ function PnlCurve({ values }) {
   );
 }
 
-function Tag({ children }) {
-  return (
-    <span className="rounded-full bg-foreground/8 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-      #{children}
-    </span>
-  );
-}
-
-/** Add or edit a journal note. */
-function JournalDialog({ entry, onClose, onSave, pending }) {
-  const editing = entry && entry.id;
-  const [note, setNote] = useState(entry?.note ?? "");
-  const [symbol, setSymbol] = useState(entry?.symbol ?? "");
-  const [tags, setTags] = useState((entry?.tags ?? []).join(", "));
-
-  const submit = () => {
-    const parsedTags = tags
-      .split(/[,\s]+/)
-      .map((t) => t.trim())
-      .filter(Boolean);
-    onSave({
-      note: note.trim(),
-      symbol: symbol.trim() || null,
-      tags: parsedTags,
-    });
-  };
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogTitle>{editing ? "Edit note" : "New journal note"}</DialogTitle>
-        <DialogDescription>
-          Write down what you saw and why you traded — the review is where the
-          learning happens.
-        </DialogDescription>
-
-        <label className="block">
-          <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">Note</span>
-          <textarea
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            rows={4}
-            autoFocus
-            placeholder="What was the setup? What would you do differently?"
-            className="mt-1 w-full resize-y rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-foreground focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-          />
-        </label>
-
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block">
-            <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
-              Symbol (optional)
-            </span>
-            <input
-              value={symbol}
-              onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-              placeholder="BTCUSDT"
-              className="mt-1 w-full rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-foreground uppercase focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-            />
-          </label>
-          <label className="block">
-            <span className="font-mono text-[10px] tracking-[0.14em] text-faint uppercase">
-              Tags (optional)
-            </span>
-            <input
-              value={tags}
-              onChange={(e) => setTags(e.target.value)}
-              placeholder="breakout, fomo"
-              className="mt-1 w-full rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-foreground focus:border-brand/50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-            />
-          </label>
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full border border-line px-4 py-1.5 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={submit}
-            disabled={!note.trim() || pending}
-            className="rounded-full bg-brand px-4 py-1.5 text-[12px] font-semibold text-ink transition-colors hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {pending ? "Saving…" : editing ? "Save" : "Add note"}
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export default function Performance() {
   const analytics = useAnalytics();
-  const journal = useJournal();
-  const createEntry = useCreateJournalEntry();
-  const updateEntry = useUpdateJournalEntry();
-  const deleteEntry = useDeleteJournalEntry();
-
-  // null = closed; "new" = adding; an entry object = editing it.
-  const [dialog, setDialog] = useState(null);
 
   const curveValues = useMemo(
     () => (analytics.data?.curve ?? []).map((p) => Number(p.cumRealized)),
@@ -195,13 +79,6 @@ export default function Performance() {
   const totalPnl = Number(a.totalRealizedPnl);
   const bySymbol = a.bySymbol ?? [];
   const maxSymbol = Math.max(1, ...bySymbol.map((s) => Math.abs(Number(s.realizedPnl))));
-  const entries = journal.data?.entries ?? [];
-
-  const saveDialog = (payload) => {
-    const mutation = dialog?.id ? updateEntry : createEntry;
-    const args = dialog?.id ? { id: dialog.id, ...payload } : payload;
-    mutation.mutate(args, { onSuccess: () => setDialog(null) });
-  };
 
   return (
     <div className="space-y-5 p-4 sm:p-6">
@@ -304,87 +181,6 @@ export default function Performance() {
           </ul>
         )}
       </Panel>
-
-      {/* Journal. */}
-      <Panel
-        title="Trading journal"
-        bodyClassName="p-0"
-        action={
-          <button
-            type="button"
-            onClick={() => setDialog("new")}
-            className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-[12px] font-semibold text-ink transition-colors hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-          >
-            <Plus className="size-3.5" /> New note
-          </button>
-        }
-      >
-        {entries.length === 0 ? (
-          <div className="grid place-content-center gap-2 px-5 py-10 text-center sm:px-6">
-            <NotebookPen className="mx-auto size-6 text-faint" />
-            <p className="text-sm text-muted-foreground">
-              No notes yet. Journaling your trades is how a paper account turns into
-              real skill.
-            </p>
-          </div>
-        ) : (
-          <ul className="divide-y divide-line">
-            {entries.map((e) => (
-              <li key={e.id} className="px-5 py-4 sm:px-6">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {e.symbol && (
-                        <span className="rounded-sm bg-foreground/8 px-1.5 py-px text-[10px] font-bold tracking-wide text-foreground">
-                          {e.symbol}
-                        </span>
-                      )}
-                      <span className="tabular text-[11px] text-faint">
-                        {WHEN.format(new Date(e.createdAt))}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-sm whitespace-pre-wrap text-foreground">{e.note}</p>
-                    {e.tags?.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {e.tags.map((t) => (
-                          <Tag key={t}>{t}</Tag>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setDialog(e)}
-                      aria-label="Edit note"
-                      className="grid size-7 place-content-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                    >
-                      <Pencil className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteEntry.mutate(e.id)}
-                      aria-label="Delete note"
-                      className="grid size-7 place-content-center rounded-full text-muted-foreground transition-colors hover:bg-loss/10 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
-
-      {dialog && (
-        <JournalDialog
-          entry={dialog === "new" ? null : dialog}
-          onClose={() => setDialog(null)}
-          onSave={saveDialog}
-          pending={createEntry.isPending || updateEntry.isPending}
-        />
-      )}
     </div>
   );
 }

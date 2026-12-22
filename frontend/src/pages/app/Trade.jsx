@@ -6,6 +6,7 @@ import CandleChart from "@/components/landing/CandleChart";
 import CoinCell, { SideBadge } from "@/components/app/CoinCell";
 import PositionActions from "@/components/app/PositionActions";
 import MarketSelect from "@/components/app/MarketSelect";
+import OrderBook from "@/components/app/OrderBook";
 import { Panel } from "@/components/app/Panel";
 import { LiveDot } from "@/components/app/Toolbar";
 import { Loading } from "@/components/app/QueryState";
@@ -309,24 +310,8 @@ export default function Trade() {
   const warning = overCash
     ? `That leaves you ${formatUsd(cashAfter)} — you have ${formatUsd(cash)} in cash`
     : overMargin
-      ? `That would open ${formatUsd(newExposure)} of short exposure — you have ${formatUsd(shortCapacity)} of room`
+      ? `${formatUsd(newExposure)} of short exposure — only ${formatUsd(shortCapacity)} of room`
       : null;
-
-  /** Plain description of what this order does to the position. */
-  const intent = (() => {
-    if (side === "BUY") {
-      if (heldQuantity < 0) {
-        return quantity >= Math.abs(heldQuantity)
-          ? `Covers your ${coin.ticker} short` + (quantity > Math.abs(heldQuantity) ? " and opens a long" : "")
-          : `Covers ${quantity.toFixed(6)} of your short`;
-      }
-      return `Buys ${quantity.toFixed(6)} ${coin.ticker}`;
-    }
-
-    if (longQuantity === 0) return `Opens a ${quantity.toFixed(6)} ${coin.ticker} short`;
-    if (quantity <= longQuantity) return `Sells ${quantity.toFixed(6)} of your holding`;
-    return `Closes your holding and shorts ${opensShort.toFixed(6)} ${coin.ticker}`;
-  })();
 
   /** Records what actually filled, straight from the server's response. */
   const showReceipt = (filledSide) => (result) =>
@@ -635,22 +620,26 @@ export default function Trade() {
   ) : null;
 
   return (
-    <div className="grid gap-4 p-4 sm:p-6 xl:grid-cols-[1fr_300px]">
+    <div className="grid gap-3 p-3 sm:p-4 xl:grid-cols-[minmax(0,1fr)_17.5rem]">
       {/* `contents` dissolves this wrapper on a phone so all four panels become
           items of the page grid directly, which is the only way to interleave
           the two columns — the ticket has to land between the chart and the
           positions, and it lives in the other column. From xl the wrapper
           becomes a real flex column again and the order classes reset. */}
-      <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
+      <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-3">
         {/* The chart leads the page, and carries the market it is drawing in
             its own header — picker, live price and change together, the way a
             terminal states them once directly above the candles. The account
             facts that used to sit in a band up here now live in the details
             panel beside the ticket, where they are read while sizing an order
             rather than while reading the chart. */}
+        {/* Chart and order book share a row from xl: the book is read against
+            the candles, and the ticket beside them stays on the same screen.
+            `contents` keeps both as plain items of the page grid on a phone. */}
+        <div className="contents xl:grid xl:grid-cols-[minmax(0,1fr)_15rem] xl:gap-3">
         <Panel
           className="order-1 xl:order-0"
-          bodyClassName="h-95 overflow-hidden rounded-b-2xl p-0 lg:h-110"
+          bodyClassName="h-95 overflow-hidden rounded-b-2xl p-0 lg:h-[clamp(29rem,calc(100vh-11rem),52rem)]"
           header={
             <div className="flex w-full flex-wrap items-center justify-between gap-x-5 gap-y-3">
               <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -747,11 +736,22 @@ export default function Trade() {
           )}
         </Panel>
 
+        {/* Clicking a level turns the ticket into a limit order at that price. */}
+        <OrderBook
+          symbol={coin.symbol}
+          className="order-6 xl:order-0"
+          onPickPrice={(picked) => {
+            setOrderType("LIMIT");
+            setLimitPrice(String(picked));
+          }}
+        />
+        </div>
+
         {positionsPanel}
         {openOrdersPanel}
       </div>
 
-      <div className="contents xl:flex xl:flex-col xl:gap-4">
+      <div className="contents xl:flex xl:flex-col xl:gap-3">
         <Panel title="Place order" className="order-2 xl:order-0">
           {/* Market fills now; Limit parks until the market reaches your price. */}
           <div
@@ -809,37 +809,6 @@ export default function Trade() {
                 {option === "BUY" ? "Buy" : "Sell"}
               </button>
             ))}
-          </div>
-
-          {/* What the order is and what it will do to the position, together —
-              they are one thought, and two separate paragraphs read as two. */}
-          <div className="mt-4 rounded-xl border border-line bg-panel-2 px-3.5 py-3 text-[11px] leading-relaxed">
-            <p className="text-muted-foreground">
-              {orderType === "LIMIT" ? (
-                limitPx > 0 ? (
-                  <>
-                    Limit order — fills when {coin.ticker} trades at{" "}
-                    <span className="tabular text-foreground">{formatPrice(limitPx)}</span> or{" "}
-                    {side === "BUY" ? "below" : "above"}.
-                  </>
-                ) : (
-                  <>Limit order — set a trigger price below.</>
-                )
-              ) : (
-                <>
-                  Market order — fills immediately at{" "}
-                  <span className="tabular text-foreground">{formatPrice(price)}</span>.
-                </>
-              )}
-            </p>
-            <p className="mt-1 text-foreground">{intent}</p>
-            {newExposure > 0 && (
-              <p className="mt-1 text-faint">
-                Short proceeds aren't added to your balance — you keep{" "}
-                {formatUsd(cash)} either way, and the profit or loss lands when
-                you buy it back.
-              </p>
-            )}
           </div>
 
           {orderType === "LIMIT" && (

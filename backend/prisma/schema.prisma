@@ -58,27 +58,8 @@ model User {
   orders        Order[]
   transactions  Transaction[]
   workingOrders WorkingOrder[]
-  journalEntries JournalEntry[]
 
   @@map("users")
-}
-
-// A trader's own notes on the market or a trade — the review half of a learning
-// platform. Free-standing: a note may point at a symbol and a fill, or neither.
-model JournalEntry {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  symbol    String?
-  orderId   String?  @map("order_id") @db.Uuid
-  note      String
-  tags      String[] @default([])
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, createdAt])
-  @@map("journal_entries")
 }
 
 model Wallet {
