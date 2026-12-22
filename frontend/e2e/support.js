@@ -85,7 +85,7 @@ export const test = base.extend({
         // or a reload would wipe the very preference a test is checking.
         if (!window.sessionStorage.getItem("e2e:started")) {
           window.sessionStorage.setItem("e2e:started", "1");
-          window.localStorage.removeItem("orbit:sidebar");
+          window.localStorage.setItem("orbit:sidebar", "open");
         }
       },
       [`sb-${PROJECT_REF}-auth-token`, JSON.stringify(session)],

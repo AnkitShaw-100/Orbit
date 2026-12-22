@@ -41,9 +41,11 @@ export default function AppShell() {
   // just a worse drawer.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
-      return localStorage.getItem("orbit:sidebar") === "collapsed";
+      // Collapsed until the user has opened it once: the pages are the
+      // content, and the rail is one click away when it is wanted.
+      return localStorage.getItem("orbit:sidebar") !== "open";
     } catch {
-      return false;
+      return true;
     }
   });
   const toggleSidebar = () =>

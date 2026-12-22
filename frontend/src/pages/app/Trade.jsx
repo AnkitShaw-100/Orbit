@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { RotateCcw } from "lucide-react";
+import { PanelRightClose, PanelRightOpen, RotateCcw } from "lucide-react";
 import Spinner from "@/components/Spinner";
 import CandleChart from "@/components/landing/CandleChart";
 import CoinCell, { SideBadge } from "@/components/app/CoinCell";
 import PositionActions from "@/components/app/PositionActions";
 import MarketSelect from "@/components/app/MarketSelect";
+import Hint from "@/components/app/Hint";
 import OrderBook from "@/components/app/OrderBook";
 import { Panel } from "@/components/app/Panel";
 import { LiveDot } from "@/components/app/Toolbar";
@@ -169,6 +170,15 @@ export default function Trade() {
   // reset control can sit up here beside the timeframe buttons.
   const resetView = useRef(null);
   const [chartZoomed, setChartZoomed] = useState(false);
+  // The order book is optional furniture: hiding it hands its column to the
+  // chart, and the choice is remembered. Unmounted rather than hidden, so a
+  // closed book also stops polling the exchange.
+  const [bookOpen, setBookOpen] = useState(() => localStorage.getItem("orbit:book") !== "closed");
+  const toggleBook = () =>
+    setBookOpen((open) => {
+      localStorage.setItem("orbit:book", open ? "closed" : "open");
+      return !open;
+    });
   const [receipt, setReceipt] = useState(null);
   const [closeArmed, setCloseArmed] = useState(null);
   // Which open order is being edited inline, and its draft price/quantity.
@@ -636,10 +646,14 @@ export default function Trade() {
         {/* Chart and order book share a row from xl: the book is read against
             the candles, and the ticket beside them stays on the same screen.
             `contents` keeps both as plain items of the page grid on a phone. */}
-        <div className="contents xl:grid xl:grid-cols-[minmax(0,1fr)_15rem] xl:gap-3">
+        <div
+          className={`contents xl:grid xl:gap-3 ${
+            bookOpen ? "xl:grid-cols-[minmax(0,1fr)_15rem]" : "xl:grid-cols-[minmax(0,1fr)]"
+          }`}
+        >
         <Panel
           className="order-1 xl:order-0"
-          bodyClassName="h-95 overflow-hidden rounded-b-2xl p-0 lg:h-[clamp(29rem,calc(100vh-11rem),52rem)]"
+          bodyClassName="h-95 overflow-hidden rounded-b-2xl p-0 lg:h-[clamp(29rem,calc(100vh-9.5rem),60rem)]"
           header={
             <div className="flex w-full flex-wrap items-center justify-between gap-x-5 gap-y-3">
               <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -676,15 +690,16 @@ export default function Trade() {
                 {/* Appears once the chart has been panned or zoomed; restores
                     the default view, parked just before the timeframe controls. */}
                 {chartZoomed && (
-                  <button
-                    type="button"
-                    title="Reset chart view"
-                    aria-label="Reset chart view"
-                    onClick={() => resetView.current?.()}
-                    className="grid size-7 place-content-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
-                  >
-                    <RotateCcw className="size-3.5" strokeWidth={2} />
-                  </button>
+                  <Hint label="Reset chart">
+                    <button
+                      type="button"
+                      aria-label="Reset chart view"
+                      onClick={() => resetView.current?.()}
+                      className="grid size-7 place-content-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                    >
+                      <RotateCcw className="size-3.5" strokeWidth={2} />
+                    </button>
+                  </Hint>
                 )}
 
                 <div role="radiogroup" aria-label="Candle interval" className="flex gap-1">
@@ -705,6 +720,21 @@ export default function Trade() {
                     </button>
                   ))}
                 </div>
+                <Hint label={bookOpen ? "Hide order book" : "Show order book"}>
+                  <button
+                    type="button"
+                    onClick={toggleBook}
+                    aria-pressed={bookOpen}
+                    aria-label={bookOpen ? "Hide order book" : "Show order book"}
+                    className="grid size-7 place-content-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                  >
+                    {bookOpen ? (
+                      <PanelRightClose className="size-4" strokeWidth={2} />
+                    ) : (
+                      <PanelRightOpen className="size-4" strokeWidth={2} />
+                    )}
+                  </button>
+                </Hint>
               </div>
               </div>
             </div>
@@ -737,14 +767,17 @@ export default function Trade() {
         </Panel>
 
         {/* Clicking a level turns the ticket into a limit order at that price. */}
+        {bookOpen && (
         <OrderBook
           symbol={coin.symbol}
+          onCollapse={toggleBook}
           className="order-6 xl:order-0"
           onPickPrice={(picked) => {
             setOrderType("LIMIT");
             setLimitPrice(String(picked));
           }}
         />
+        )}
         </div>
 
         {positionsPanel}

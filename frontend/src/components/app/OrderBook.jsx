@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import { PanelRightClose } from "lucide-react";
+import Hint from "@/components/app/Hint";
 import { Panel } from "@/components/app/Panel";
 import { useDepth } from "@/hooks/useOrbit";
 import { formatPrice } from "@/lib/format";
@@ -54,7 +56,7 @@ function Side({ rows, tone, max, onPick }) {
   ));
 }
 
-export default function OrderBook({ symbol, onPickPrice, className = "" }) {
+export default function OrderBook({ symbol, onPickPrice, onCollapse, className = "" }) {
   const depth = useDepth(symbol);
 
   const book = useMemo(() => {
@@ -90,14 +92,28 @@ export default function OrderBook({ symbol, onPickPrice, className = "" }) {
       // Said up in the header, not only the footnote: this is Binance's book,
       // not Orbit's, and that should be clear before a single row is read.
       action={
-        depth.data?.source && (
-          <span
-            title={`Live order book from ${depth.data.source}`}
-            className="rounded-full bg-foreground/8 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-muted-foreground"
-          >
-            {depth.data.source}
-          </span>
-        )
+        <div className="flex items-center gap-1.5">
+          {depth.data?.source && (
+            <span
+              title={`Live order book from ${depth.data.source}`}
+              className="rounded-full bg-foreground/8 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-muted-foreground"
+            >
+              {depth.data.source}
+            </span>
+          )}
+          {onCollapse && (
+            <Hint label="Hide order book">
+              <button
+                type="button"
+                onClick={onCollapse}
+                aria-label="Hide order book"
+                className="grid size-7 place-content-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+              >
+                <PanelRightClose className="size-4" strokeWidth={2} />
+              </button>
+            </Hint>
+          )}
+        </div>
       }
       bodyClassName="relative min-h-[30rem] flex-1 p-0"
       className={`flex flex-col ${className}`}
