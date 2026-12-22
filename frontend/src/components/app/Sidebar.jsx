@@ -10,6 +10,7 @@ import {
   Settings as SettingsIcon,
   User,
 } from "lucide-react";
+import Hint from "@/components/app/Hint";
 import OrbitMark from "@/components/OrbitMark";
 
 const LINKS = [
@@ -27,9 +28,9 @@ const FOOTER_LINKS = [
 
 function Item({ to, label, icon: Icon, collapsed }) {
   return (
+    <Hint label={label} side="right" disabled={!collapsed}>
     <NavLink
       to={to}
-      title={collapsed ? label : undefined}
       className={({ isActive }) =>
         // The active item carries the accent on the icon and a rail on the
         // edge, not on the label — a coloured word in a list of plain ones is
@@ -57,6 +58,7 @@ function Item({ to, label, icon: Icon, collapsed }) {
         </>
       )}
     </NavLink>
+    </Hint>
   );
 }
 
@@ -81,10 +83,10 @@ export default function Sidebar({ collapsed = false, onToggle }) {
           </NavLink>
         )}
         {onToggle && (
+          <Hint label={collapsed ? "Expand sidebar" : "Collapse sidebar"} side="right">
           <button
             type="button"
             onClick={onToggle}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             className={`grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground ${
               collapsed ? "mx-auto" : "ml-auto"
@@ -96,6 +98,7 @@ export default function Sidebar({ collapsed = false, onToggle }) {
               <PanelLeftClose className="size-4.5" aria-hidden="true" />
             )}
           </button>
+          </Hint>
         )}
       </div>
 

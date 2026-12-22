@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import Hint from "@/components/app/Hint";
 import { CandlestickSeries, HistogramSeries, createChart } from "lightweight-charts";
 import { ArrowUpRight, Crosshair, Ruler, Square, Trash2, TrendingDown, TrendingUp, Undo2 } from "lucide-react";
 
@@ -999,48 +1000,53 @@ export default function CandleChart({
         // over the price action.
         <div className="z-30 flex w-11 shrink-0 flex-col items-center gap-0.5 border-r border-line bg-panel pt-1 pb-2.5">
           {TOOLS.map(({ id, label, Icon }) => (
-            <button
-              key={label}
-              type="button"
-              title={label}
-              aria-label={label}
-              aria-pressed={tool === id}
-              onClick={() => setTool(id)}
-              className={`grid size-8 place-content-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
-                tool === id
-                  ? "bg-brand text-ink"
-                  : "text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
-              }`}
-            >
-              <Icon className="size-4.5" strokeWidth={1.8} />
-            </button>
+            <Hint key={label} label={label} side="right">
+              <button
+                type="button"
+                aria-label={label}
+                aria-pressed={tool === id}
+                onClick={() => setTool(id)}
+                className={`grid size-8 place-content-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${
+                  tool === id
+                    ? "bg-brand text-ink"
+                    : "text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                }`}
+              >
+                <Icon className="size-4.5" strokeWidth={1.8} />
+              </button>
+            </Hint>
           ))}
 
           <div className="my-0.5 h-px w-5 bg-border/70" />
 
-          <button
-            type="button"
-            title="Undo"
-            aria-label="Undo last drawing"
-            disabled={!drawings.length}
-            onClick={() => setDrawings((prev) => prev.slice(0, -1))}
-            className="grid size-8 place-content-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40"
-          >
-            <Undo2 className="size-4.5" strokeWidth={1.8} />
-          </button>
-          <button
-            type="button"
-            title="Clear all"
-            aria-label="Clear all drawings"
-            disabled={!drawings.length}
-            onClick={() => {
-              setDrawings([]);
-              setSelectedId(null);
-            }}
-            className="grid size-8 place-content-center rounded-lg text-muted-foreground transition-colors hover:bg-loss/15 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40"
-          >
-            <Trash2 className="size-4.5" strokeWidth={1.8} />
-          </button>
+          <Hint label="Undo" side="right">
+            <button
+              type="button"
+              aria-label="Undo last drawing"
+              // aria-disabled, not disabled: a disabled button swallows hover,
+              // and the label is what says what the dimmed icon is for.
+              aria-disabled={!drawings.length}
+              onClick={() => drawings.length && setDrawings((prev) => prev.slice(0, -1))}
+              className="grid size-8 place-content-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
+            >
+              <Undo2 className="size-4.5" strokeWidth={1.8} />
+            </button>
+          </Hint>
+          <Hint label="Clear all" side="right">
+            <button
+              type="button"
+              aria-label="Clear all drawings"
+              aria-disabled={!drawings.length}
+              onClick={() => {
+                if (!drawings.length) return;
+                setDrawings([]);
+                setSelectedId(null);
+              }}
+              className="grid size-8 place-content-center rounded-lg text-muted-foreground transition-colors hover:bg-loss/15 hover:text-loss focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
+            >
+              <Trash2 className="size-4.5" strokeWidth={1.8} />
+            </button>
+          </Hint>
         </div>
       )}
 

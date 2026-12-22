@@ -24,6 +24,53 @@ test.describe("sidebar", () => {
   });
 });
 
+// Base UI's tooltip popup carries no `tooltip` role, so find it by its slot.
+const tip = (page, text) => page.locator('[data-slot="tooltip-content"]', { hasText: text });
+
+test.describe("defaults and hints", () => {
+  test("the sidebar starts collapsed until the user opens it", async ({ page }) => {
+    // Registered after the fixture's script, so this clears the saved choice.
+    await page.addInitScript(() => {
+      if (!window.sessionStorage.getItem("e2e:fresh")) {
+        window.sessionStorage.setItem("e2e:fresh", "1");
+        window.localStorage.removeItem("orbit:sidebar");
+      }
+    });
+    await page.goto("/dashboard");
+
+    const aside = page.getByRole("complementary");
+    await expect.poll(async () => (await aside.boundingBox()).width).toBeLessThan(100);
+
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
+    await expect.poll(async () => (await aside.boundingBox()).width).toBeGreaterThan(200);
+  });
+
+  test("a collapsed sidebar names its icons on hover", async ({ page }) => {
+    await page.addInitScript(() => {
+      if (!window.sessionStorage.getItem("e2e:fresh")) {
+        window.sessionStorage.setItem("e2e:fresh", "1");
+        window.localStorage.removeItem("orbit:sidebar");
+      }
+    });
+    await page.goto("/dashboard");
+    await page.getByRole("link", { name: "Trade" }).hover();
+    await expect(tip(page, "Trade")).toBeVisible();
+  });
+
+  test("the chart's tools and the book toggle show a label on hover", async ({ page }) => {
+    await page.goto("/trade?symbol=BTCUSDT");
+
+    await page.getByRole("button", { name: "Trend line" }).hover();
+    await expect(tip(page, "Trend line")).toBeVisible();
+
+    await page.getByRole("button", { name: "Hide order book" }).first().hover();
+    await expect(tip(page, "Hide order book")).toBeVisible();
+
+    await page.getByRole("button", { name: "Clear all drawings" }).hover();
+    await expect(tip(page, "Clear all")).toBeVisible();
+  });
+});
+
 test.describe("trade page", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/trade?symbol=BTCUSDT");
@@ -54,6 +101,29 @@ test.describe("trade page", () => {
     await rows.nth(13).click();
 
     await expect(page.getByLabel(/limit price/i)).toHaveValue(priceText);
+  });
+
+  test("the order book collapses, gives its width to the chart, and stays collapsed", async ({ page }) => {
+    const book = page.locator("section", { hasText: "Order book" }).first();
+    const chart = page.locator("section", { hasText: "BTC" }).first();
+    await expect(book.getByText(/Spread/)).toBeVisible({ timeout: 15_000 });
+
+    const before = (await chart.boundingBox()).width;
+    await page.getByRole("button", { name: "Hide order book" }).first().click();
+
+    await expect(page.getByRole("button", { name: /limit order at/i })).toHaveCount(0);
+    await expect.poll(async () => (await chart.boundingBox()).width).toBeGreaterThan(before + 150);
+
+    // The ticket is still on the page, beside the chart.
+    await expect(page.getByText("Place order")).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Show order book" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /limit order at/i })).toHaveCount(0);
+
+    // And it comes back.
+    await page.getByRole("button", { name: "Show order book" }).click();
+    await expect(page.getByText(/Spread/)).toBeVisible({ timeout: 15_000 });
   });
 
   test("the ticket no longer carries the order-description box", async ({ page }) => {

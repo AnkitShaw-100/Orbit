@@ -15,6 +15,7 @@ API: https://orbit-qfq8.onrender.com
 ## Contents
 
 - [Features](#features)
+- [What's new](#whats-new)
 - [Architecture](#architecture)
 - [Tech stack](#tech-stack)
 - [Trading model](#trading-model)
@@ -44,6 +45,18 @@ API: https://orbit-qfq8.onrender.com
   falls.
 * Per-fill cash ledger. Every transaction records the cash it moved and the balance it left behind,
   which makes any balance auditable from its own row instead of by replaying history.
+* Limit orders. An order parks until the live price reaches its trigger, is watched on every price
+  tick, and fills as an ordinary market order through the same engine. Open orders can be edited
+  (price, quantity) or cancelled from a modal.
+* Stop-loss and take-profit. Reduce-only exit orders on an open position, set from the position row
+  or attached while placing the trade. A stop that gaps past its level fills at the market rather
+  than at the stale price. The two exits are linked (OCO): when one fills, or the position is closed
+  by hand, the other is cancelled.
+* Bracket orders. A stop-loss and take-profit can ride along with a limit entry and arm themselves
+  when it fills.
+* Risk-based stop sizing. Instead of typing a stop price, pick how much of the account to risk
+  (0.5%, 1% or 2% of balance) and the ticket works out the stop from the position size. Take-profit
+  has quick percentage buttons, and the ticket shows the money at risk and the live risk/reward ratio.
 
 ### Market data
 
@@ -61,6 +74,28 @@ API: https://orbit-qfq8.onrender.com
 * Historical candles across seven intervals, rendered with TradingView Lightweight Charts.
 * New tabs receive the full price cache on connect, so the first paint shows real prices.
 
+### Trade page
+
+* Chart, order book and ticket share one screen, so a trade is read and placed without scrolling.
+  The chart is sized to the window, and takes the book's column too when the book is hidden.
+* Order book beside the chart: a price, size and cumulative-total ladder with depth bars, the best
+  bid and ask either side of the mid price and spread, and a bid/ask pressure bar. Clicking a level
+  turns the ticket into a limit order at that price. The book can be hidden, and that choice is
+  remembered.
+* The book is the exchange's, not Orbit's. It shows live Binance depth (or Bybit when failed over),
+  labelled as such in the panel header. Orbit has no matching engine, so paper orders never move it.
+* Drawing tools on the chart: trend line, horizontal line, rectangle, arrow, measure, and one-tap
+  long and short position boxes (entry, target, stop) with the risk/reward ratio spelled out, plus
+  undo and clear.
+* Icon-only controls name themselves on hover or focus, instantly, rather than after the browser's
+  slow native tooltip.
+
+### Performance
+
+* A Performance page of realised results, derived entirely from the transaction ledger with no extra
+  storage: realised P&L, win rate, profit factor, average win and loss, best and worst trade, a
+  cumulative realised-P&L curve, and P&L by symbol.
+
 ### Platform
 
 * Supabase Auth, verified server-side through JWKS or legacy HS256. Credentials are never stored in
@@ -76,6 +111,27 @@ API: https://orbit-qfq8.onrender.com
   a uniform error envelope.
 * Graceful shutdown. The market feed, client sockets and Postgres pool close in order on `SIGTERM`.
 * Responsive marketing site and authenticated app shell, with light and dark themes.
+* A collapsible sidebar that starts slim (icons only) and remembers it if opened. Collapsed icons
+  show their names on hover.
+* Playwright end-to-end tests for the real frontend, alongside the backend unit and integration
+  suites.
+
+## What's new
+
+Added since the first release:
+
+| Area | What changed |
+| --- | --- |
+| Order book | Live exchange depth beside the chart, labelled with its source, click-to-limit, collapsible and remembered. `GET /api/markets/:symbol/depth`, cached for one second and shared across viewers so it spends one upstream call per symbol per second. |
+| Exits | Stop-loss and take-profit as reduce-only working orders, OCO linking, bracket orders on limit entries, and a modal to edit open orders or set SL/TP on a position. |
+| Ticket | SL/TP can be set while placing the trade, with price-entry fields, quick percentage buttons, risk-based stop sizing, money at risk and a live risk/reward ratio. A redundant order-description box was removed. |
+| Performance | New page and `GET /api/analytics`: win rate, profit factor, averages, best and worst trade, P&L curve and P&L by symbol. |
+| Chart | Drawing tools, one-tap position boxes, a window-sized chart, instant hover labels. |
+| Layout | Collapsible sidebar (slim by default), tighter spacing, and a calmer landing page without section dividers. |
+| Quality | Playwright end-to-end suite (31 tests, 30 of which need no account) and 63 backend unit tests. CI gives the unit-test step the environment variables its imports read at load time. |
+
+Considered and deliberately left out: a standalone risk dashboard (risk is shown inline on the
+ticket, where it matters), a trading journal, and watchlists with price alerts.
 
 ## Architecture
 
@@ -215,6 +271,7 @@ Sign up, and the first authenticated request provisions the account with $100,00
 | `npm run build` | production build to `dist/` |
 | `npm run preview` | serve the production build |
 | `npm run lint` | ESLint |
+| `npm run e2e` | Playwright end-to-end tests (needs the API running) |
 
 ## Configuration
 
@@ -246,14 +303,19 @@ Base path `/api`. Protected routes require `Authorization: Bearer <supabase acce
 | `GET` | `/health` | No | Health check, including market feed state |
 | `GET` | `/api/markets` | No | Listed markets with last price, 24h change, volume, high and low |
 | `GET` | `/api/markets/:symbol/klines` | No | Candles. `interval` in `1m,5m,15m,1h,4h,1d,1w`, `limit` 10 to 750 |
+| `GET` | `/api/markets/:symbol/depth` | No | Top of the order book: `bids` and `asks` as `{ price, quantity }`, plus `source` (Binance or Bybit). `limit` 5 to 20 |
 | `GET` | `/api/me` | Yes | Profile and wallet. Provisions the account on first call |
 | `GET` | `/api/wallet` | Yes | Cash balance and starting cash |
 | `GET` | `/api/portfolio` | Yes | Holdings, equity, unrealised P&L, short exposure and capacity, margin ratio, at-risk flag |
 | `POST` | `/api/orders` | Yes | Place a market order: `{ symbol, side: BUY \| SELL, quantity }`. Honours `Idempotency-Key` |
 | `GET` | `/api/orders` | Yes | Order history (fills). `limit` up to 200, optional `symbol` |
-| `POST` | `/api/orders/working` | Yes | Park a limit order: `{ symbol, side, quantity, triggerPrice }`. Honours `Idempotency-Key` |
+| `POST` | `/api/orders/working` | Yes | Park an order: `{ symbol, side, quantity, triggerPrice }`, with optional `type` (`LIMIT`, `STOP`, `TAKE_PROFIT`), `reduceOnly`, and `attachStopLoss` / `attachTakeProfit` for a bracket. Honours `Idempotency-Key` |
 | `GET` | `/api/orders/working` | Yes | Open (not-yet-filled) orders, optional `symbol` |
+| `PATCH` | `/api/orders/working/:id` | Yes | Edit an open order's `triggerPrice` or `quantity` |
 | `DELETE` | `/api/orders/working/:id` | Yes | Cancel an open order |
+| `POST` | `/api/account/reset` | Yes | Reset the account to its starting balance |
+| `DELETE` | `/api/account` | Yes | Delete the account and everything it owns |
+| `GET` | `/api/analytics` | Yes | Realised performance from the ledger: win rate, profit factor, averages, best and worst, P&L curve, P&L by symbol |
 | `GET` | `/api/transactions` | Yes | Transaction history with realised P&L and cash movement |
 | `WS` | `/ws` | No | `{ type: "snapshot" }` on connect, then `{ type: "tick", ... }` per update |
 
@@ -264,11 +326,12 @@ Errors share one shape, `{ "error": { "message": "...", "details": [...] } }`, r
 
 ```bash
 cd backend
-npm test                  # 55 unit tests
+npm test                  # 63 unit tests
 npm run test:integration  # 9 integration tests, needs a disposable Postgres
 ```
 
-Both suites run on every push and pull request through GitHub Actions.
+Both suites run on every push and pull request through GitHub Actions. The browser tests below are
+run locally.
 
 **Unit tests** check the arithmetic against exact decimal strings rather than approximate equality,
 because a rounding error here would compound silently across an account's lifetime.
@@ -278,6 +341,8 @@ because a rounding error here would compound silently across an account's lifeti
 * `orderRules.test.js` covers cash and margin refusals, and quantity validation.
 * `shorting.test.js` covers the full position lifecycle (open, add, partially cover, close, flip in
   both directions), equity and short notional, the 1x ceiling, and the liquidation threshold.
+* `workingOrders.test.js` covers when a limit, stop or take-profit order triggers, in both
+  directions and at the boundary.
 * `tokenBucket.test.js` covers burst capacity, refill rate, retry-after reporting and idle sweeping.
 
 **Integration tests** prove the guarantees unit tests cannot, since they are properties of Postgres
@@ -290,12 +355,27 @@ They use `TEST_DATABASE_URL` when it is set, which is how CI supplies a service 
 otherwise start a throwaway embedded Postgres, so they also run on a machine with no Docker. The
 harness refuses to run against a non-local database unless `ALLOW_REMOTE_TEST_DB` is set.
 
+**End-to-end tests** live in `frontend/e2e` and drive the real frontend in Chromium with Playwright.
+
+```bash
+cd frontend
+npm run e2e               # needs the API on :8080; the dev server is started if it is not running
+```
+
+* `public`: signed-out pages, the login wall, and the public API, including the order book endpoint
+  (sorted and uncrossed, input validation, the shared cache) and that removed endpoints stay gone.
+* `app`: signed-in screens (sidebar, order book, click-to-limit, hiding the book, hover labels,
+  Performance). These run on a seeded Supabase session with the private endpoints mocked, so they
+  need no account and never touch a real database. Prices and the order book are real.
+* `live`: one genuine Supabase sign-in. It runs only when `E2E_EMAIL` and `E2E_PASSWORD` are set,
+  and should use a dedicated test account.
+
 ## Project structure
 
 ```
 backend/
   prisma/
-    schema.prisma            users, wallets, portfolios, orders, transactions
+    schema.prisma            users, wallets, portfolios, orders, working_orders, transactions
     migrations/
   src/
     config/env.js            fails loudly at boot on missing configuration
@@ -311,6 +391,8 @@ backend/
       tradingMath.js         pure decimal arithmetic for fills, equity, margin
       liquidation.service.js the 15 second margin sweep
       portfolio.service.js   derived portfolio values and margin ratio
+      workingOrders.service.js limit, stop-loss and take-profit orders, OCO, brackets
+      analytics.service.js   realised performance derived from the ledger
     websocket/gateway.js     fan-out to browsers, with heartbeat
     app.js, server.js
   test/integration/          concurrency and locking, against a real Postgres
@@ -319,15 +401,17 @@ frontend/
   src/
     components/
       landing/               hero, market wall, ticker tape, charts, FAQ, CTA
-      app/                   AppShell, Sidebar, RequireAuth, Panel, QueryState, Pagination
+      app/                   AppShell, Sidebar, OrderBook, Hint, RequireAuth, Panel, QueryState
       auth/                  AuthDialog, AuthLink
       ui/                    shadcn/ui primitives
     pages/
-      app/                   Dashboard, Markets, Trade, Transactions, Profile, Settings
+      app/                   Dashboard, Markets, Trade, Performance, Transactions, Profile, Settings
       auth/                  Login, Signup
     hooks/useOrbitPrices.js  live ticks over Orbit's WebSocket, with backoff reconnect
     lib/api.js               single API client, token read per call so refreshes are picked up
     context/AuthProvider.jsx
+  e2e/                       Playwright specs; support.js seeds a signed-in session
+  playwright.config.js
 ```
 
 Signing in renders as a card over the current page. `/login` and `/signup` remain real routes, so the
@@ -363,10 +447,12 @@ Orbit was specified before it was built, and the code cites these by section:
 ## Roadmap
 
 Shipped: spot paper trading, short selling at 1x, forced liquidation, idempotent orders,
-concurrency-safe fills, provider failover, limit orders with cancellation and an open-orders book.
+concurrency-safe fills, provider failover, limit orders with editing and cancellation, stop-loss and
+take-profit with OCO and brackets, an order book beside the chart, a Performance page, chart drawing
+tools, and an end-to-end browser test suite.
 
-Planned: reduce-only exits (stop-loss, take-profit, OCO, trailing stop), watchlists, price alerts,
-deeper analytics.
+Possible next steps: end-to-end tests that place orders and exits against a disposable database,
+running the browser tests in CI, and a trailing stop.
 
 Out of scope for now: leverage above 1x, borrowing fees and funding rates, and partial liquidation
 sized to restore an exact minimum margin. Orbit closes whole positions.
