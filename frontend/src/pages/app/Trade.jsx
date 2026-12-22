@@ -633,6 +633,10 @@ export default function Trade() {
             facts that used to sit in a band up here now live in the details
             panel beside the ticket, where they are read while sizing an order
             rather than while reading the chart. */}
+        {/* Chart and order book share a row from xl: the book is read against
+            the candles, and the ticket beside them stays on the same screen.
+            `contents` keeps both as plain items of the page grid on a phone. */}
+        <div className="contents xl:grid xl:grid-cols-[minmax(0,1fr)_17rem] xl:gap-4">
         <Panel
           className="order-1 xl:order-0"
           bodyClassName="h-95 overflow-hidden rounded-b-2xl p-0 lg:h-110"
@@ -735,13 +739,13 @@ export default function Trade() {
         {/* Clicking a level turns the ticket into a limit order at that price. */}
         <OrderBook
           symbol={coin.symbol}
-          ticker={coin.ticker}
           className="order-6 xl:order-0"
           onPickPrice={(picked) => {
             setOrderType("LIMIT");
             setLimitPrice(String(picked));
           }}
         />
+        </div>
 
         {positionsPanel}
         {openOrdersPanel}

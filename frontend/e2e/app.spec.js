@@ -33,8 +33,8 @@ test.describe("trade page", () => {
     const book = page.locator("section", { hasText: "Order book" }).first();
     await expect(book).toBeVisible();
 
-    // 10 ask rows + 10 bid rows, each a button.
-    await expect(book.getByRole("button", { name: /limit order at/i })).toHaveCount(20, {
+    // 8 ask rows + 8 bid rows, each a button.
+    await expect(book.getByRole("button", { name: /limit order at/i })).toHaveCount(16, {
       timeout: 15_000,
     });
     await expect(book.getByText(/Spread/)).toBeVisible();
@@ -52,7 +52,7 @@ test.describe("trade page", () => {
   test("clicking a level makes it a limit order at that price", async ({ page }) => {
     const book = page.locator("section", { hasText: "Order book" }).first();
     const rows = book.getByRole("button", { name: /limit order at/i });
-    await expect(rows).toHaveCount(20, { timeout: 15_000 });
+    await expect(rows).toHaveCount(16, { timeout: 15_000 });
 
     const priceText = (await rows.nth(5).locator("span").nth(1).innerText()).replace(/,/g, "");
     await rows.nth(5).click();

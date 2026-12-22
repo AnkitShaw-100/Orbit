@@ -320,7 +320,11 @@ const depthCache = new Map(); // symbol -> { at, levels, pending }
 async function fetchDepth(symbol, limit = 15) {
   if (!isSupported(symbol)) throw ApiError.badRequest(`Orbit doesn't list ${symbol}`);
 
-  const top = (book) => ({ bids: book.bids.slice(0, limit), asks: book.asks.slice(0, limit) });
+  const top = (book) => ({
+    source: book.source,
+    bids: book.bids.slice(0, limit),
+    asks: book.asks.slice(0, limit),
+  });
 
   const cached = depthCache.get(symbol);
   if (cached?.levels && Date.now() - cached.at < DEPTH_TTL_MS) return top(cached.levels);
@@ -332,7 +336,7 @@ async function fetchDepth(symbol, limit = 15) {
     const failures = [];
     for (const candidate of ordered) {
       try {
-        const book = await candidate.depth(symbol, 20);
+        const book = { source: candidate.name, ...(await candidate.depth(symbol, 20)) };
         depthCache.set(symbol, { at: Date.now(), levels: book });
         return book;
       } catch (error) {

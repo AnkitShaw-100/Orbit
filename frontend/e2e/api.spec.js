@@ -10,6 +10,7 @@ test.describe("GET /api/markets/:symbol/depth", () => {
 
     const book = await response.json();
     expect(book.symbol).toBe("BTCUSDT");
+    expect(["Binance", "Bybit"]).toContain(book.source);
     expect(book.bids).toHaveLength(10);
     expect(book.asks).toHaveLength(10);
 

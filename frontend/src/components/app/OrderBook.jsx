@@ -3,7 +3,8 @@ import { Panel } from "@/components/app/Panel";
 import { useDepth } from "@/hooks/useOrbit";
 import { formatPrice } from "@/lib/format";
 
-const ROWS = 10;
+// Sits beside the chart, so it has to fit the chart's height: 8 a side.
+const ROWS = 8;
 
 /** Sizes span 0.0003 BTC to 4,000,000 SHIB, so the decimals follow the size. */
 function formatSize(value) {
@@ -38,7 +39,7 @@ function Side({ rows, tone, max, onPick }) {
       onClick={() => onPick?.(row.price)}
       aria-label={`Limit order at ${formatPrice(row.price)}`}
       title="Use this price for a limit order"
-      className="relative grid w-full grid-cols-3 px-5 py-[3px] text-right text-[11px] transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none sm:px-6"
+      className="relative grid w-full grid-cols-3 px-4 py-[3px] text-right text-[11px] transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
     >
       <span
         aria-hidden
@@ -92,7 +93,7 @@ function DepthChart({ bids, asks }) {
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      className="h-56 w-full"
+      className="h-48 w-full"
       preserveAspectRatio="none"
       role="img"
       aria-label="Cumulative market depth"
@@ -122,7 +123,7 @@ const TABS = [
   { id: "depth", label: "Depth" },
 ];
 
-export default function OrderBook({ symbol, ticker, onPickPrice, className = "" }) {
+export default function OrderBook({ symbol, onPickPrice, className = "" }) {
   const depth = useDepth(symbol);
   const [tab, setTab] = useState("book");
 
@@ -155,9 +156,9 @@ export default function OrderBook({ symbol, ticker, onPickPrice, className = "" 
 
   return (
     <Panel
-      title={`Order book · ${ticker}`}
-      bodyClassName="p-0"
-      className={className}
+      title="Order book"
+      bodyClassName="flex flex-1 flex-col p-0"
+      className={`flex flex-col ${className}`}
       action={
         <div role="radiogroup" aria-label="Order book view" className="flex gap-1">
           {TABS.map((option) => (
@@ -180,14 +181,14 @@ export default function OrderBook({ symbol, ticker, onPickPrice, className = "" 
       }
     >
       {!book ? (
-        <p className="px-5 py-10 text-center text-sm text-muted-foreground sm:px-6">
+        <p className="px-4 py-10 text-center text-sm text-muted-foreground">
           {depth.isError ? "Couldn't load the order book." : "Loading the order book…"}
         </p>
       ) : (
         <>
           {tab === "book" ? (
             <div className="py-2">
-              <div className="grid grid-cols-3 px-5 pb-1.5 text-right text-[10px] tracking-[0.12em] text-faint uppercase sm:px-6">
+              <div className="grid grid-cols-3 px-4 pb-1.5 text-right text-[10px] tracking-[0.12em] text-faint uppercase">
                 <span className="text-left">Price</span>
                 <span>Size</span>
                 <span>Total</span>
@@ -197,19 +198,22 @@ export default function OrderBook({ symbol, ticker, onPickPrice, className = "" 
                   sits just above the mid price, the way a ladder reads. */}
               <Side rows={[...visibleAsks].reverse()} tone="ask" max={book.max} onPick={onPickPrice} />
 
-              <div className="my-1 flex items-center justify-between border-y border-line px-5 py-1.5 text-[11px] sm:px-6">
+              <div className="my-1 flex items-center justify-between border-y border-line px-4 py-1.5 text-[11px]">
                 <span className="tabular font-display text-sm font-bold text-foreground">
                   {formatPrice(book.mid)}
                 </span>
-                <span className="tabular text-muted-foreground">
-                  Spread {formatPrice(book.spread)} ({book.spreadPct.toFixed(3)}%)
+                <span
+                  className="tabular whitespace-nowrap text-muted-foreground"
+                  title={`${book.spreadPct.toFixed(3)}% of the mid price`}
+                >
+                  Spread {formatPrice(book.spread)}
                 </span>
               </div>
 
               <Side rows={visibleBids} tone="bid" max={book.max} onPick={onPickPrice} />
             </div>
           ) : (
-            <div className="px-5 py-4 sm:px-6">
+            <div className="px-4 py-4">
               <DepthChart bids={book.bids} asks={book.asks} />
               <div className="mt-2 flex justify-between text-[11px] text-muted-foreground">
                 <span className="tabular text-gain">{formatPrice(book.bids[book.bids.length - 1].price)}</span>
@@ -220,7 +224,7 @@ export default function OrderBook({ symbol, ticker, onPickPrice, className = "" 
           )}
 
           {/* Buy vs sell pressure across the visible book. */}
-          <div className="border-t border-line px-5 py-3 sm:px-6">
+          <div className="mt-auto border-t border-line px-4 py-3">
             <div className="flex justify-between text-[11px]">
               <span className="tabular text-gain">Bids {book.bidShare.toFixed(0)}%</span>
               <span className="tabular text-loss">{(100 - book.bidShare).toFixed(0)}% Asks</span>
@@ -228,6 +232,9 @@ export default function OrderBook({ symbol, ticker, onPickPrice, className = "" 
             <div className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-loss/40">
               <div className="bg-gain" style={{ width: `${book.bidShare}%` }} />
             </div>
+            <p className="mt-2 text-[10px] text-faint">
+              Live {depth.data.source} market depth — other traders' orders, not Orbit's.
+            </p>
           </div>
         </>
       )}
