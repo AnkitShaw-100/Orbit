@@ -620,13 +620,13 @@ export default function Trade() {
   ) : null;
 
   return (
-    <div className="grid gap-4 p-4 sm:p-6 xl:grid-cols-[1fr_300px]">
+    <div className="grid gap-3 p-3 sm:p-4 xl:grid-cols-[minmax(0,1fr)_17.5rem]">
       {/* `contents` dissolves this wrapper on a phone so all four panels become
           items of the page grid directly, which is the only way to interleave
           the two columns — the ticket has to land between the chart and the
           positions, and it lives in the other column. From xl the wrapper
           becomes a real flex column again and the order classes reset. */}
-      <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
+      <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-3">
         {/* The chart leads the page, and carries the market it is drawing in
             its own header — picker, live price and change together, the way a
             terminal states them once directly above the candles. The account
@@ -636,10 +636,10 @@ export default function Trade() {
         {/* Chart and order book share a row from xl: the book is read against
             the candles, and the ticket beside them stays on the same screen.
             `contents` keeps both as plain items of the page grid on a phone. */}
-        <div className="contents xl:grid xl:grid-cols-[minmax(0,1fr)_17rem] xl:gap-4">
+        <div className="contents xl:grid xl:grid-cols-[minmax(0,1fr)_15rem] xl:gap-3">
         <Panel
           className="order-1 xl:order-0"
-          bodyClassName="h-95 overflow-hidden rounded-b-2xl p-0 lg:h-110"
+          bodyClassName="h-95 overflow-hidden rounded-b-2xl p-0 lg:h-[clamp(29rem,calc(100vh-11rem),52rem)]"
           header={
             <div className="flex w-full flex-wrap items-center justify-between gap-x-5 gap-y-3">
               <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -751,7 +751,7 @@ export default function Trade() {
         {openOrdersPanel}
       </div>
 
-      <div className="contents xl:flex xl:flex-col xl:gap-4">
+      <div className="contents xl:flex xl:flex-col xl:gap-3">
         <Panel title="Place order" className="order-2 xl:order-0">
           {/* Market fills now; Limit parks until the market reaches your price. */}
           <div
